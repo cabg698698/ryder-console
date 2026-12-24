@@ -220,6 +220,24 @@ html.kb-open #kbHide{display:block}
 details.adv summary{cursor:pointer;color:var(--cable);font-weight:600;min-height:44px;display:flex;align-items:center}
 details.adv[open]{display:flex;flex-direction:column;gap:12px}
 
+/* 連線畫面：手機 — 轉接頭 — 設備，哪一段通了就亮哪一段 */
+#connModal{z-index:52}
+.route{display:grid;grid-template-columns:auto 1fr auto 1fr auto;align-items:start;padding:10px 4px 2px}
+.node{width:72px;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--muted);text-align:center}
+.node i{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--plate2);color:var(--muted);transition:background .25s,color .25s}
+.node svg.i{width:27px;height:27px}
+.wire{height:3px;margin-top:27px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--line2) 0 6px,transparent 6px 12px)}
+.route .node.on i{background:var(--cable);color:var(--on-cable)} .route .node.on{color:var(--text)}
+.route[data-s=busy] .w1{background-image:repeating-linear-gradient(90deg,var(--cable) 0 6px,transparent 6px 12px);animation:flow .5s linear infinite}
+@keyframes flow{to{background-position:12px 0}}
+.route[data-s=ok] .w1{background:var(--link)} .route[data-s=ok] .n2 i{background:var(--link);color:#04210f}
+.route[data-s=err] .w1{background-image:repeating-linear-gradient(90deg,var(--red) 0 6px,transparent 6px 12px)}
+.conn-msg{text-align:center;min-height:52px}.conn-msg b{display:block;font-size:17px}.conn-msg span{font-size:14.5px;color:var(--muted);white-space:pre-line}
+.conn-dev{display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:0 14px;border:0;border-radius:10px;background:var(--plate2);text-align:left;font-weight:600;font-size:15.5px}
+.conn-dev svg{color:var(--cable)}.conn-dev span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.conn-dev em{font-style:normal;color:var(--cable);font-size:14px}
+.conn-list{display:flex;flex-direction:column;gap:8px}.conn-list:empty{display:none}
+#connModal .dlg>.btn{width:100%;flex:none}
+
 /* 帳密與指令清單 */
 .cred-list{display:flex;flex-direction:column;gap:4px}
 .cred{padding:10px 0;border-bottom:1px solid var(--line)}
@@ -386,6 +404,8 @@ html.term-mode footer,body.term-full header{display:none}
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></symbol>
   <symbol id="i-bt" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="i-switch" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="1.5"/><path d="M5.5 11v2.5M8.5 11v2.5M11.5 11v2.5M14.5 11v2.5M18.5 12.2h.01"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.2"/></symbol>
   <symbol id="i-kb" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="11" rx="2"/><path d="M7 8h.01M11 8h.01M15 8h.01M8 11.5h8M9 19l3 2.5 3-2.5"/></symbol>
@@ -567,6 +587,19 @@ html.term-mode footer,body.term-full header{display:none}
     </div>
   </div>
 </div>
+<!-- 藍牙連線 -->
+<div class="modal" id="connModal"><div class="panel dlg">
+  <div class="dlg-head"><h3>連接設備</h3><button class="btn ghost icon" id="connClose" aria-label="關閉"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="route" id="route" data-s="">
+    <div class="node on"><i><svg class="i"><use href="#i-phone"/></svg></i>手機</div><div class="wire w1"></div>
+    <div class="node n2"><i><svg class="i"><use href="#i-bt"/></svg></i>BT578</div><div class="wire"></div>
+    <div class="node"><i><svg class="i"><use href="#i-switch"/></svg></i>設備</div>
+  </div>
+  <div class="conn-msg" role="status"><b id="connTitle"></b><span id="connText"></span></div>
+  <div class="conn-list" id="connList"></div>
+  <button class="btn primary" id="connFind">搜尋 BT578</button>
+  <button class="btn ghost" id="connAll">清單裡沒有？顯示所有藍牙裝置</button>
+</div></div>
 <!-- 終端機選單 -->
 <div class="modal" id="termSheet"><div class="panel dlg">
   <div class="dlg-head"><h3>終端機</h3><button class="btn ghost icon" id="termSheetClose" aria-label="關閉"><svg class="i"><use href="#i-x"/></svg></button></div>
@@ -1329,6 +1362,7 @@ document.addEventListener("keydown",e=>{
   if(e.key==="Escape"){
     if($("#dlg").classList.contains("open")) return $("#dlgCancel").click();
     if($("#impModal").classList.contains("open")) return $("#impCancel").click();
+    if($("#connModal").classList.contains("open")) return connEnd();
     ["#sendModal","#credModal","#cmdModal","#termSheet"].forEach(q=>$(q).classList.remove("open")); closeModal();
   }
   if(state.tab!=="restore" && state.tab!=="upgrade") return;
@@ -1576,15 +1610,19 @@ function bleErrorText(e){
   if(code!=null) return `藍牙還沒準備好（代碼 ${code}）。請確認：① iPhone「設定 → 隱私權與安全性 → 藍牙」有打開 Bluefy；② 控制中心的藍牙是開的；③ 把 Bluefy 完全關閉（從多工畫面滑掉）再重新開啟。`;
   return e?.message || String(e);
 }
-async function requestBle(){
-  // 依序嘗試：全部服務 → 只有 BT578 服務 → 只列出 BT578 開頭的裝置
-  const tries=[{acceptAllDevices:true, optionalServices:SERVICES},
-               {acceptAllDevices:true, optionalServices:[SVC_BT578]},
-               {filters:[{namePrefix:"BT578"}], optionalServices:[SVC_BT578]}];
+// 開一次系統清單。使用者取消就回傳 null，不會再跳出第二次
+async function requestBle(all){
+  const list=[{filters:[{namePrefix:"BT578"}], optionalServices:SERVICES},{acceptAllDevices:true, optionalServices:SERVICES}];
   let last;
-  for(const opt of tries){
+  for(const opt of all ? list.slice(1) : list){
+    const t=performance.now();
     try{ return await navigator.bluetooth.requestDevice(opt); }
-    catch(e){ if(e?.name==="NotFoundError") throw e; last=e; await sleep(700); }
+    catch(e){
+      last=e;
+      const code=typeof e==="number" ? e : /^\d+$/.test(String(e)) ? +e : null;
+      if(code===3 || code===4) throw e;
+      if(e?.name==="NotFoundError" || performance.now()-t>700) return null;   // 清單開過才結束 = 取消
+    }                                                                          // 立刻失敗 = 瀏覽器不接受這種寫法，換下一種
   }
   throw last;
 }
@@ -1765,19 +1803,59 @@ document.addEventListener("visibilitychange",()=>{
   if(isConnected()) keepAwake();
   else if(!userDisc && $("#bleStatus").classList.contains("err")) relink();
 });
-async function bleConnect(){
-  if(connecting) return;
-  if(!navigator.bluetooth){ showBleNotice(); toast("這個瀏覽器不支援藍牙，iPhone 請用 Bluefy 開啟本頁","error",5000); return; }
-  connecting=true; setBle("busy","請選擇裝置");
+/* 連線畫面 */
+let known=[], connWait=null;
+async function loadKnown(){ try{ known=(await navigator.bluetooth?.getDevices?.()||[]).filter(d=>d?.gatt); }catch{ known=[]; } }
+loadKnown();
+function connView(st,title,text=""){
+  $("#route").dataset.s=st; $("#connTitle").textContent=title; $("#connText").textContent=text;
+  const busy=st==="busy"||st==="ok";
+  $("#connFind").hidden=$("#connAll").hidden=busy; $("#connFind").textContent=st==="err" ? "重新搜尋 BT578" : "搜尋 BT578";
+  const last=ls.get("rc.lastDev","");
+  $("#connList").innerHTML=busy ? "" : [...known].sort((a,b)=>(b.name===last)-(a.name===last)).slice(0,4).map((d)=>`<button class="conn-dev" data-k="${known.indexOf(d)}">${icon("bt")}<span>${esc(d.name||"未命名裝置")}</span><em>${d.name===last?"上次使用":"連線"}</em></button>`).join("");
+}
+function connEnd(){ $("#connModal").classList.remove("open"); connWait?.(); connWait=null; }
+async function connectTo(d){
+  if(connecting) return; connecting=true;
+  if(device && device!==d) device.removeEventListener("gattserverdisconnected",onDisconnected);
+  device=d; device.addEventListener("gattserverdisconnected",onDisconnected);
+  setBle("busy","連線中"); connView("busy","正在連接 "+(d.name||"轉接頭"),"請讓手機靠近轉接頭");
   try{
-    const d=await requestBle();
-    if(device && device!==d) device.removeEventListener("gattserverdisconnected",onDisconnected);
-    device=d; device.addEventListener("gattserverdisconnected",onDisconnected);
-    setBle("busy","連線中"); await openLink();
+    await Promise.race([openLink(),sleep(12000).then(()=>{ throw new Error("timeout"); })]);
+    ls.set("rc.lastDev",d.name||""); if(!known.includes(d)) known.push(d);
+    connView("ok","已連線",d.name||""); setTimeout(connEnd,900);
   }catch(e){
-    if(e?.name==="NotFoundError") setBle("","藍牙未連線");
-    else { const m=bleErrorText(e); setBle("err","連線失敗"); sysMsg("連線失敗："+m); toast("藍牙連線失敗："+m,"error",9000); }
+    device=null; try{ d.gatt.disconnect(); }catch{}
+    setBle("err","連線失敗");
+    connView("err","連不上 "+(d.name||"轉接頭"), e?.message==="timeout" ? "確認 BT578 已開機、有電，而且沒有被其他手機或電腦連著" : bleErrorText(e));
   }finally{ connecting=false; }
+}
+async function findDevice(all){
+  if(connecting) return; connecting=true;
+  setBle("busy","請選擇裝置"); connView("busy","請在清單中選擇", all ? "選擇你的藍牙串口轉接頭" : "選擇 BT578_BLE 開頭的裝置");
+  let d=null, err=null;
+  try{ d=await requestBle(all); }catch(e){ err=e; }
+  connecting=false;
+  if(d) return connectTo(d);
+  setBle(err?"err":"", err?"連線失敗":"藍牙未連線");
+  if(err) connView("err","無法搜尋藍牙裝置",bleErrorText(err));
+  else connView("","尚未選擇轉接頭","打開 BT578 電源並靠近手機，再搜尋一次");
+}
+$("#connFind").onclick=()=>findDevice(false);
+$("#connAll").onclick=()=>findDevice(true);
+$("#connList").onclick=e=>{ const b=e.target.closest("[data-k]"); if(b) connectTo(known[+b.dataset.k]); };
+$("#connClose").onclick=connEnd;
+$("#connModal").onclick=e=>{ if(e.target.id==="connModal" && !connecting) connEnd(); };
+function bleConnect(){
+  if(connecting) return Promise.resolve();
+  if(!navigator.bluetooth){ showBleNotice(); toast("這個瀏覽器不支援藍牙，iPhone 請用 Bluefy 開啟本頁","error",5000); return Promise.resolve(); }
+  openSheet("#connModal");
+  const done=new Promise(res=>{ connWait?.(); connWait=res; });
+  const last=known.find(d=>d.name && d.name===ls.get("rc.lastDev",""));
+  if(last) connectTo(last);                         // 上次用過的直接連
+  else if(known.length) connView("","選擇轉接頭");
+  else findDevice(false);
+  return done;
 }
 async function linkUp(){ if(!device) return bleConnect(); if(!await relink()){ device=null; setBle("err","連線中斷"); } }
 function bleDisconnect(){ if(!isConnected()) return; userDisc=true; device.gatt.disconnect(); setTimeout(()=>{ if(txChar) onDisconnected(); },600); }
@@ -2287,7 +2365,7 @@ loadStatus().then(()=>{ if(!DB.data) toast("請先到「資料庫」頁匯入指
 markBaud(ls.get("rc.baud",null)); setSlow(slow);
 setBle("","藍牙未連線");
 if(!navigator.bluetooth) showBleNotice();
-feed("按「連線」，在清單裡選 BT578_BLE 開頭的轉接頭。\r\n");
+feed("按「連線」開始。\r\n");
 </script>
 </body>
 </html>
