@@ -1879,7 +1879,10 @@ function renderCtx(){
   const say=t=>out.push(`<span class="say">${t}</span>`);
   if(isConnected()){
     if(l.startsWith("[已連線")) chip("喚醒設備",()=>sendKey(EOL[cfg.eol]),"go");
-    if(lossy && !draining){ say("輸出有缺字"); if(st==="pager"){ chip("逐行讀完",drainPager,"go"); chip("離開",()=>sendKey(pagerKeys(l).quit)); } chip("忽略",()=>{ lossy=false; renderCtx(); }); }
+    if(lossy && !draining){ say("輸出有缺字"); if(st==="pager"){ chip("逐行讀完",drainPager,"go"); chip("離開",()=>sendKey(pagerKeys(l).quit)); }
+      // D-Link：第一頁缺的欄位改用輸出較短的查詢指令補看 (只讀取，不改設定)
+      else if(st==="prompt" && /^(DAS|DGS|DES)-/i.test(l)) [["查 IP／遮罩","show ipif System"],["查 Gateway","show iproute"],["查韌體版本","show firmware information"]].forEach(([n,c])=>chip(n,()=>sendLine(c),"go"));
+      chip("忽略",()=>{ lossy=false; renderCtx(); }); }
     else if(draining){ say("讀取中"); chip("停止",()=>{ draining=false; }); }
     else if(st==="pager"){
       const k=pagerKeys(l);
