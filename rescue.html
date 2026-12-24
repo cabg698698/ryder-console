@@ -1598,7 +1598,47 @@ async function findChars(server){
 }
 let rxAt=0, rxCount=0;   // 最後收到資料的時間與總字數，用來判斷設備是否回應完
 let rawLog="";   // 設備送來的原始資料 (除錯用，保留最後 30000 字)
-function onData(ev){ const t=decoder.decode(ev.target.value,{stream:true}); if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); } }
+/* 接收：設備連續送很多包時，瀏覽器的通知會慢一步，等到通知時 value 已經被後面的資料蓋掉，
+   變成「中間不見、最後一段重複」。所以直接攔截 value 的寫入，每一包一到就先存進佇列，畫面稍後再更新。 */
+const rxStat={hook:"無", packets:0, events:0, stale:0, sizes:[]};
+let rxQueue=[], rxTimer=0, hookSeen=false, lastValue=null;
+function toBytes(v){
+  if(v instanceof ArrayBuffer) return new Uint8Array(v.slice(0));
+  return v && v.buffer ? new Uint8Array(v.buffer,v.byteOffset||0,v.byteLength).slice() : null;
+}
+function enqueue(b){
+  rxStat.packets++; rxStat.sizes.push(b.length); if(rxStat.sizes.length>60) rxStat.sizes.shift();
+  rxQueue.push(b); if(!rxTimer) rxTimer=setTimeout(drainRx,25);
+}
+function drainRx(){
+  rxTimer=0; const q=rxQueue; rxQueue=[];
+  const t=q.map(b=>decoder.decode(b,{stream:true})).join("");
+  if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); }
+}
+function hookValue(ch){
+  hookSeen=false; lastValue=null; if(ch.__hooked){ hookSeen=ch.__hooked.seen; return; }
+  let o=ch, d; while(o && !(d=Object.getOwnPropertyDescriptor(o,"value"))) o=Object.getPrototypeOf(o);
+  if(d && !d.set && !d.writable){ rxStat.hook="唯讀"; return; }
+  let cur=d && !d.set ? d.value : undefined; const mark={seen:false};
+  try{
+    Object.defineProperty(ch,"value",{configurable:true,enumerable:true,
+      get(){ return d?.get ? d.get.call(ch) : cur; },
+      set(v){
+        if(d?.set) d.set.call(ch,v);
+        const again=v===cur; cur=v;
+        const b=toBytes(v); if(!b || again) return;
+        hookSeen=mark.seen=true; enqueue(b);
+      }});
+    ch.__hooked=mark; rxStat.hook="已攔截";
+  }catch(e){ rxStat.hook="無法攔截"; }
+}
+function onData(ev){
+  rxStat.events++;
+  if(hookSeen) return;                       // 這一包在寫入時已經收過
+  const v=ev.target?.value ?? ev.value, b=toBytes(v); if(!b) return;
+  if(v===lastValue && b.length>=20){ rxStat.stale++; return; }   // 重複讀到同一包
+  lastValue=v; enqueue(b);
+}
 function escapeRaw(t){ return t.replace(/[\x00-\x1f\x7f\\]/g,c=>c==="\n"?"\\n\n":c==="\\"?"\\\\":"\\x"+c.charCodeAt(0).toString(16).padStart(2,"0")); }
 let userDisc=false, relinkTimer=0;
 function onDisconnected(){
@@ -1629,6 +1669,7 @@ async function openLink(){
   const rx=found.rx;
   rx.removeEventListener("characteristicvaluechanged",onData);
   rx.addEventListener("characteristicvaluechanged",onData);
+  hookValue(rx);
   await rx.startNotifications();
   rxChar=rx; txChar=found.tx; writeChain=Promise.resolve();
   setBle("on", device.name||"藍牙串口");
@@ -1840,7 +1881,7 @@ fitViewport();
 $("#cmdSend").onclick=submitCmd;
 F("cmd").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); submitCmd(); } });
 $("#termCopy").onclick=async()=>{ await copyText(lines.map(l=>l.replace(/\s+$/,"")).join("\n")); toast("已複製終端機內容","success",1600); };
-$("#rawCopy").onclick=async()=>{ if(!rawLog) return toast("目前沒有原始資料","warn"); await copyText(escapeRaw(rawLog)); toast(`已複製原始資料（${rawLog.length} 字）`,"success",2000); };
+$("#rawCopy").onclick=async()=>{ if(!rawLog) return toast("目前沒有原始資料","warn"); await copyText(`接收：${rxStat.hook}/${hookSeen?"使用中":"未使用"}，封包 ${rxStat.packets}，通知 ${rxStat.events}，重複略過 ${rxStat.stale}\n封包大小：${rxStat.sizes.join(",")}\n${navigator.userAgent}\n----\n${escapeRaw(rawLog)}`); toast(`已複製原始資料（${rawLog.length} 字）`,"success",2000); };
 $("#rawClear").onclick=()=>{ rawLog=""; toast("已清除原始資料","info",1400); };
 $("#termClear").onclick=()=>{ lines=[""]; row=0; col=0; scrTop=0; histCount=-1; closeSheet("#termSheet"); if(isConnected()) sendBytes(encoder.encode(EOL[cfg.eol])); scheduleRender(true); };
 
