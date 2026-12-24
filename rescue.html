@@ -565,7 +565,7 @@ html.term-mode footer,body.term-full header{display:none}
   <div class="set-row"><button class="btn" id="wrapBtn">自動換行</button><button class="btn" id="lightBtn">白底（戶外）</button></div>
   <div class="set-row"><button class="btn" id="termCopy"><svg class="i"><use href="#i-copy"/></svg>複製全部</button><button class="btn" id="termClear"><svg class="i"><use href="#i-broom"/></svg>清除畫面</button></div>
   <button class="btn on" id="slowBtn" hidden>設備恢復 115200</button>
-  <p class="note">115200 時一次輸出整頁，轉接頭可能來不及收而缺字。出現分頁提示後請用「逐行讀完」。</p>
+  <p class="note">轉接頭一次只能暫存約 194 個字，整頁輸出可能缺字。出現分頁提示後請用「逐行讀完」。</p>
   <div class="set-grid">
     <div class="field"><label for="cfgPace">整批送出方式</label><div class="input sel"><select id="cfgPace"><option value="smart">等設備回應再送</option><option value="fixed">固定時間間隔</option></select></div></div>
     <div class="field"><label for="cfgDelay">每行至少間隔</label><div class="input sel"><select id="cfgDelay"><option value="200">0.2 秒</option><option value="500">0.5 秒</option><option value="1000">1 秒</option><option value="2000">2 秒</option></select></div></div>
@@ -578,8 +578,6 @@ html.term-mode footer,body.term-full header{display:none}
       <div class="field"><label for="cfgAtEol">鮑率指令結尾</label><div class="input sel"><select id="cfgAtEol"><option value="crlf">CR+LF</option><option value="none">不加</option><option value="cr">CR</option><option value="lf">LF</option></select></div></div>
     </div>
     <p class="note">BT578 V3 用 <code>AT+BAUD{code}</code>（9600 的代號是 4、115200 是 8）。其他轉接頭可用 <code>{baud}</code> 代入數字。</p>
-    <button class="btn" id="flowTest">測試設備能不能暫停輸出</button>
-    <p class="note">只送暫停、繼續和 Enter，不會更改設備設定。</p>
     <div class="set-row"><button class="btn" id="rawClear">清除原始資料</button><button class="btn" id="rawCopy">複製原始資料</button></div>
     <p class="note">畫面顯示不正常時：先清除，重現一次問題，再複製貼給開發者。</p>
   </details>
@@ -1617,20 +1615,43 @@ function enqueue(b){
 function drainRx(){
   rxTimer=0; const q=rxQueue; rxQueue=[];
   const t=q.map(b=>decoder.decode(b,{stream:true})).join("");
-  if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); checkOverflow(); }
+  if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); checkOverflow(t); }
 }
-/* 轉接頭的暫存區約 194 字，設備一次送太多就會被蓋掉：中間缺字、最後一段整塊重複。
-   同一次回應裡出現完全相同的整塊內容，就判定這段輸出不可靠，要提醒使用者。 */
-let txMark=0, lossy=false;
-function checkOverflow(){
-  if(lossy || rxCount-txMark<360) return;
-  for(let P=180;P<=210;P++){
-    const b=rawLog.slice(-P);
-    if(b===rawLog.slice(-2*P,-P) && new Set(b).size>12){
-      lossy=true; renderCtx();
-      toast("這段輸出有缺字，畫面上的內容不可靠。設備送太快，轉接頭來不及收","warn",7000); return;
-    }
+/* BT578 的暫存區是 194 字的環形緩衝，設備一次送太多就會蓋掉還沒傳出的字。
+   被蓋掉的位置會讀到後面的內容，所以同一段文字會在相隔剛好 194 字處出現兩次，用這點判斷有沒有缺字。 */
+const RING=194, DUP_MIN=40;
+let txMark=0, lossy=false, burst="", snap=null, cleanTimer=0;
+function markTx(){
+  clearTimeout(cleanTimer); txMark=rxCount; burst="";
+  snap={live:lines.slice(scrTop), top:scrTop, row, col, total:lines.length};
+}
+function hasOverflow(t){
+  let n=0;
+  for(let i=RING;i<t.length;i++){
+    n = t[i]===t[i-RING] ? n+1 : 0;
+    if(n>=DUP_MIN && new Set(t.slice(i-DUP_MIN+1,i+1)).size>12) return true;
   }
+  return false;
+}
+// 去掉尾端整塊重複的內容，只留一份
+function dropRepeats(t){
+  while(t.length>=2*RING && t.slice(-RING)===t.slice(-2*RING,-RING)) t=t.slice(0,-RING);
+  return t;
+}
+function checkOverflow(t){
+  if(burst.length<20000) burst+=t; else snap=null;
+  if(lossy==="now" || !hasOverflow(burst.slice(-t.length-RING-DUP_MIN*2))) { if(lossy==="now") scheduleClean(); return; }
+  lossy="now"; renderCtx(); scheduleClean();
+  toast("這段輸出有缺字，內容不可靠","warn",4000);
+}
+function scheduleClean(){ clearTimeout(cleanTimer); cleanTimer=setTimeout(cleanBurst,300); }
+// 回到這次回應開始前的畫面，用清過的內容重畫一次，並標明有缺字
+function cleanBurst(){
+  if(!snap || !burst || lines.length<snap.top || histCount<0) return;
+  const t=dropRepeats(burst), at=t.indexOf("\n")+1;
+  lines.length=snap.top; lines.push(...snap.live); scrTop=snap.top; row=snap.row; col=snap.col; escState=0; histCount=-1;
+  feed(t.slice(0,at)+"\r[以下有缺字，數值請用較短的指令再查]\r\n"+t.slice(at));
+  snap=null;
 }
 let slow=ls.get("rc.slow",false)===true;
 function setSlow(v){ slow=v; ls.set("rc.slow",v); $("#slowBtn").hidden=!v; renderCtx(); }
@@ -1647,30 +1668,6 @@ async function restoreSpeed(){
   if(await wake(2500) || await wake(2500)){ setSlow(false); return toast("已恢復 115200","success",4000); }
   toast("換速度後沒有回應。請分別按 9600 和 115200，再按 Enter 試試看","error",8000);
 }
-/* 測試設備是否支援 XON/XOFF：暫停後按 Enter 應該沒反應，繼續後才出現提示字元。
-   再量一次「繼續+暫停」連送時設備會漏出多少字，決定能不能用來控制輸出量 */
-$("#flowTest").onclick=async()=>{
-  closeSheet("#termSheet");
-  if(!isConnected()) return toast("藍牙尚未連線","warn");
-  if(sender.running || draining || devState()!=="prompt") return toast("請先登入設備，並回到提示字元（例如 DAS-3626:admin#）","warn",5000);
-  const XOFF="\x13", XON="\x11", CR=EOL[cfg.eol], burst=[];
-  let base=0, held=false, resumed=false;
-  toast("測試中，約 8 秒，請先不要操作","info",7000);
-  try{
-    let n=rxCount; await sendKey(CR); await waitFor(()=>rxCount>n,2000); await sleep(400); base=rxCount-n;
-    if(base){
-      await sendKey(XOFF); await sleep(400);
-      n=rxCount; await sendKey(CR); await sleep(1200); held=rxCount===n;
-      if(held) for(let i=0;i<3;i++){ const m=rxCount; await sendKey(XON+XOFF); await sleep(500); burst.push(rxCount-m); }
-      const m=rxCount; await sendKey(XON); await sleep(1000); resumed=rxCount>n && (rxCount>m || burst.some(Boolean));
-    }
-  }finally{ if(isConnected()){ await sendKey(XON); await sleep(200); if(!held) await sendKey("\x08\x08"); } }
-  const ok=base>0 && held && resumed;
-  const code=`base=${base} held=${held} resumed=${resumed} burst=${burst.join("/")||"-"}`;
-  rawLog=(rawLog+`\n[flow ${code}]\n`).slice(-30000);
-  await dialog({title: ok ? "設備可以暫停輸出" : base ? "設備不支援暫停輸出" : "設備沒有回應，無法測試",
-    message:(ok ? "有機會在 115200 下解決缺字。請把這個畫面截圖給開發者。" : base ? "這個方法不適用這台設備。" : "請確認接線與鮑率後再試。")+"\n\n"+code, ok:"知道了"});
-};
 // 降速期間下 save 會把 9600 一起存進設備，先問過
 async function saveGuard(list){
   if(!slow || !list.some(l=>/^\s*save\b/i.test(l))) return true;
@@ -1778,7 +1775,7 @@ $("#termDisc").onclick=async()=>{
 // 每包 20 bytes 依序寫入
 function sendBytes(bytes){
   if(!isConnected()){ sysMsg("尚未連線"); return Promise.resolve(false); }
-  txMark=rxCount;
+  markTx(); if(lossy==="now") lossy=true;
   const ch=txChar;
   for(let i=0;i<bytes.length;i+=20){
     const chunk=bytes.slice(i,i+20);
@@ -1882,11 +1879,11 @@ function renderCtx(){
   const say=t=>out.push(`<span class="say">${t}</span>`);
   if(isConnected()){
     if(l.startsWith("[已連線")) chip("喚醒設備",()=>sendKey(EOL[cfg.eol]),"go");
-    if(lossy && !draining){ say("輸出有缺字"); if(st==="pager") chip("離開分頁",()=>sendKey(pagerKeys(l).quit),"go"); chip("忽略",()=>{ lossy=false; renderCtx(); }); }
+    if(lossy && !draining){ say("輸出有缺字"); if(st==="pager"){ chip("逐行讀完",drainPager,"go"); chip("離開",()=>sendKey(pagerKeys(l).quit)); } chip("忽略",()=>{ lossy=false; renderCtx(); }); }
     else if(draining){ say("讀取中"); chip("停止",()=>{ draining=false; }); }
     else if(st==="pager"){
       const k=pagerKeys(l);
-      chip("下一頁",()=>sendKey(" "),"go"); chip("逐行讀完",drainPager); chip("離開",()=>sendKey(k.quit)); if(k.all) chip("全部",()=>sendKey(k.all));
+      chip("逐行讀完",drainPager,"go"); chip("下一頁",()=>sendKey(" ")); chip("離開",()=>sendKey(k.quit)); if(k.all) chip("全部",()=>sendKey(k.all));
     }
     else if(st==="login"){ if(creds.length) creds.forEach(c=>chip("登入 "+c.name,()=>login(c),"go")); else chip("新增常用帳密",()=>$("#credBtn").onclick()); }
     else if(st==="pass") creds.forEach(c=>chip("送密碼 "+c.name,()=>sendSecret(c.pass),"go"));
