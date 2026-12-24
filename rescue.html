@@ -140,6 +140,7 @@ html.linked .tabs .led{display:block}
 /* 對話框 */
 .modal{position:fixed;left:0;right:0;top:var(--vvtop,0px);height:var(--vvh,100dvh);z-index:50;display:grid;place-items:center;padding:24px;background:rgba(3,8,11,.66);
   visibility:hidden;opacity:0;transition:opacity .18s,visibility 0s .18s}
+#dlg{z-index:55}
 .modal.open{visibility:visible;opacity:1;transition:opacity .18s}
 .modal .panel{width:min(1200px,100%);height:100%;display:flex;flex-direction:column}
 .modal .code{max-height:none;flex:1;font-size:15px}
@@ -563,7 +564,8 @@ html.term-mode footer,body.term-full header{display:none}
   <div class="set-row"><button class="btn" id="fontDown">字縮小</button><button class="btn" id="fontUp">字放大</button><button class="btn" id="fit80">剛好 80 欄</button></div>
   <div class="set-row"><button class="btn" id="wrapBtn">自動換行</button><button class="btn" id="lightBtn">白底（戶外）</button></div>
   <div class="set-row"><button class="btn" id="termCopy"><svg class="i"><use href="#i-copy"/></svg>複製全部</button><button class="btn" id="termClear"><svg class="i"><use href="#i-broom"/></svg>清除畫面</button></div>
-  <p class="note">115200 一次輸出很多內容時，藍牙可能來不及傳而掉字。長內容請用分頁列的「逐行讀完」，不要按「全部」。</p>
+  <button class="btn" id="slowBtn">設備降速到 9600</button>
+  <p class="note">D-Link 用。115200 時一次輸出超過幾行，轉接頭就會來不及收而缺字。離開前記得恢復 115200。</p>
   <div class="set-grid">
     <div class="field"><label for="cfgPace">整批送出方式</label><div class="input sel"><select id="cfgPace"><option value="smart">等設備回應再送</option><option value="fixed">固定時間間隔</option></select></div></div>
     <div class="field"><label for="cfgDelay">每行至少間隔</label><div class="input sel"><select id="cfgDelay"><option value="200">0.2 秒</option><option value="500">0.5 秒</option><option value="1000">1 秒</option><option value="2000">2 秒</option></select></div></div>
@@ -1613,7 +1615,46 @@ function enqueue(b){
 function drainRx(){
   rxTimer=0; const q=rxQueue; rxQueue=[];
   const t=q.map(b=>decoder.decode(b,{stream:true})).join("");
-  if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); }
+  if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); checkOverflow(); }
+}
+/* 轉接頭的暫存區約 194 字，設備一次送太多就會被蓋掉：中間缺字、最後一段整塊重複。
+   同一次回應裡出現完全相同的整塊內容，就判定這段輸出不可靠，要提醒使用者。 */
+let txMark=0, lossy=false;
+function checkOverflow(){
+  if(lossy || rxCount-txMark<360) return;
+  for(let P=180;P<=210;P++){
+    const b=rawLog.slice(-P);
+    if(b===rawLog.slice(-2*P,-P) && new Set(b).size>12){
+      lossy=true; renderCtx();
+      toast("這段輸出有缺字，畫面上的內容不可靠。設備送太快，轉接頭來不及收","warn",7000); return;
+    }
+  }
+}
+let slow=ls.get("rc.slow",false)===true;
+function setSlow(v){ slow=v; ls.set("rc.slow",v); $("#slowBtn").textContent=v ? "設備恢復 115200" : "設備降速到 9600"; $("#slowBtn").classList.toggle("on",v); renderCtx(); }
+const wake=async ms=>{ const n=rxCount; await sendBytes(encoder.encode(EOL[cfg.eol])); return waitFor(()=>rxCount>n && performance.now()-rxAt>150 && devState()==="prompt",ms); };
+/* D-Link：設備與轉接頭一起換速度；換完沒看到提示字元就把轉接頭切回原速 */
+async function changeSpeed(to){
+  closeSheet("#termSheet");
+  if(!isConnected()) return toast("藍牙尚未連線","warn");
+  if(sender.running) return toast("正在送出指令，請等它完成","warn");
+  if(devState()!=="prompt") return toast("請先登入設備，並回到提示字元（例如 DAS-3626:admin#）","warn",5000);
+  const from=to===9600 ? 115200 : 9600;
+  if(!await dialog(to===9600
+    ? {title:"設備 console 降到 9600？", message:"會送出 D-Link 指令 config serial_port baud_rate 9600，再把轉接頭切到 9600，輸出就不會缺字。\n\n改完後，用電腦接這台設備也要設 9600。離開前請按「設備恢復 115200」；還沒恢復就下 save，會把 9600 存進設備。", ok:"降速"}
+    : {title:"設備 console 恢復 115200？", message:"會送出 config serial_port baud_rate 115200，再把轉接頭切回 115200。", ok:"恢復"})) return;
+  await sendLine("config serial_port baud_rate "+to);
+  await sleep(1200);
+  await setBaud(to); await sleep(600);
+  if(await wake(2500) || await wake(2500)){ setSlow(to===9600); lossy=false; renderCtx(); return toast(to===9600 ? "已降速。請重新下一次剛才的指令" : "已恢復 115200","success",4000); }
+  await setBaud(from); await sleep(600);
+  const back=await wake(2500);
+  toast(back ? "設備沒有接受改速度的指令，維持原本的速度" : "換速度後沒有回應。請分別按 9600 和 115200，再按 Enter 試試看","error",8000);
+}
+// 降速期間下 save 會把 9600 一起存進設備，先問過
+async function saveGuard(list){
+  if(!slow || !list.some(l=>/^\s*save\b/i.test(l))) return true;
+  return !!await dialog({title:"設備目前是 9600，仍要存檔？", message:"save 會把 console 速度 9600 一起存進設備，之後用 115200 會連不上 console。建議先取消，在「⋯」選單按「設備恢復 115200」再存檔。", ok:"仍要存檔", danger:true});
 }
 function hookValue(ch){
   hookSeen=false; lastValue=null; if(ch.__hooked){ hookSeen=ch.__hooked.seen; return; }
@@ -1708,11 +1749,16 @@ $("#linkBtn").onclick=()=>isConnected() ? openSheet("#termSheet") : linkUp();
 const openSheet=q=>{ if(document.activeElement) document.activeElement.blur(); $(q).classList.add("open"); };
 const closeSheet=q=>$(q).classList.remove("open");
 [["#termSheet","#termSheetClose"],["#cmdModal","#cmdClose"]].forEach(([m,c])=>{ $(c).onclick=()=>closeSheet(m); $(m).onclick=e=>{ if(e.target===$(m)) closeSheet(m); }; });
-$("#termDisc").onclick=()=>{ closeSheet("#termSheet"); bleDisconnect(); };
+$("#termDisc").onclick=async()=>{
+  closeSheet("#termSheet");
+  if(slow && !await dialog({title:"設備還在 9600，要直接中斷？", message:"建議先取消，在「⋯」選單按「設備恢復 115200」，下一位接 console 的人才連得上。", ok:"直接中斷", danger:true})) return;
+  bleDisconnect();
+};
 
 // 每包 20 bytes 依序寫入
 function sendBytes(bytes){
   if(!isConnected()){ sysMsg("尚未連線"); return Promise.resolve(false); }
+  txMark=rxCount;
   const ch=txChar;
   for(let i=0;i<bytes.length;i+=20){
     const chunk=bytes.slice(i,i+20);
@@ -1734,15 +1780,16 @@ function setBaud(baud){
   if(!isConnected()){ toast("請先連線藍牙，再切換鮑率","warn"); return; }
   const cmd=cfg.atTpl.replace("{baud}",String(baud)).replace("{code}",String(BAUD_CODE[baud]??""));
   sysMsg("送出 "+cmd+"（切換轉接頭鮑率為 "+baud+"）");
-  sendBytes(encoder.encode(cmd+EOL[cfg.atEol])).then(ok=>{
+  return sendBytes(encoder.encode(cmd+EOL[cfg.atEol])).then(ok=>{
     if(!ok) return;
     ls.set("rc.baud",baud); markBaud(baud);
     
   });
 }
 function markBaud(b){ $("#baud9600").classList.toggle("on",b===9600); $("#baud115200").classList.toggle("on",b===115200); }
+$("#slowBtn").onclick=()=>changeSpeed(slow ? 115200 : 9600);
 $("#baud9600").onclick=()=>setBaud(9600);
-$("#baud115200").onclick=()=>setBaud(115200);
+$("#baud115200").onclick=()=>{ setBaud(115200); if(slow) setSlow(false); };
 
 /* 設備狀態：從最後一行判斷設備正在等什麼，按鈕列跟著換 */
 function lastLine(){ let k=Math.min(row,lines.length-1); while(k>0 && !(lines[k]||"").trim()) k--; return (lines[k]||"").trim(); }
@@ -1815,7 +1862,8 @@ function renderCtx(){
   const say=t=>out.push(`<span class="say">${t}</span>`);
   if(isConnected()){
     if(l.startsWith("[已連線")) chip("喚醒設備",()=>sendKey(EOL[cfg.eol]),"go");
-    if(draining){ say("讀取中"); chip("停止",()=>{ draining=false; }); }
+    if(lossy && !draining){ say("輸出有缺字"); if(st==="pager") chip("離開分頁",()=>sendKey(pagerKeys(l).quit),"go"); else if(!slow) chip("D-Link 降速",()=>changeSpeed(9600),"go"); chip("忽略",()=>{ lossy=false; renderCtx(); }); }
+    else if(draining){ say("讀取中"); chip("停止",()=>{ draining=false; }); }
     else if(st==="pager"){
       const k=pagerKeys(l);
       chip("下一頁",()=>sendKey(" "),"go"); chip("逐行讀完",drainPager); chip("離開",()=>sendKey(k.quit)); if(k.all) chip("全部",()=>sendKey(k.all));
@@ -1851,10 +1899,12 @@ document.querySelectorAll("[data-key]").forEach(b=>b.onclick=()=>{
   if((k==="\\t"||k==="?") && inp.value){ const t=inp.value; inp.value=""; sendKey(t+(KEYMAP[k]??k)); return renderCtx(); }
   sendKey(k==="enter" ? EOL[cfg.eol] : (KEYMAP[k] ?? k));
 });
-function submitCmd(){
+async function submitCmd(){
   if(!isConnected()) return toast("藍牙尚未連線","warn");
   const inp=F("cmd"), v=inp.value, st=devState();
+  if(st==="prompt" && !await saveGuard([v])) return;
   goBottom(); inp.value="";
+  if(st==="prompt") lossy=false;
   if(st==="pass") sendSecret(v); else { if(st!=="login") remember(v); sendLine(v); }
   renderCtx();
 }
@@ -2038,6 +2088,7 @@ $("#sendList").onclick=async e=>{
   const b=e.target.closest("[data-one]"); if(!b) return;
   if(!isConnected()) return linkUp().then(updateSendInfo);
   const i=+b.dataset.one;
+  if(!await saveGuard([sendCtx.lines[i]])) return;
   if(await sendLines([sendCtx.lines[i]], sendCtx.title)){ sendCtx.sent.add(i); b.closest(".sl").classList.add("sent"); }
 };
 $("#sendAll").onclick=()=>{ sendCtx.checked=sendCtx.lines.map(l=>!!l.trim()); renderSend(); };
@@ -2048,6 +2099,7 @@ $("#sendGo").onclick=async()=>{
   if(!isConnected()){ await linkUp(); return updateSendInfo(); }
   const s=sendCtx, idx=s.lines.map((_,i)=>i).filter(i=>s.checked[i]);
   if(!idx.length) return;
+  if(!await saveGuard(idx.map(i=>s.lines[i]))) return;
   $("#sendModal").classList.remove("open"); switchTab("term");   // 直接切過去看設備反應
   const ok=await sendLines(idx.map(i=>s.lines[i]), s.title, i=>s.sent.add(idx[i]));
   if(ok){ state.done[s.tab].add(s.key); $(`#card-${s.key}`)?.classList.add("done"); }
@@ -2110,7 +2162,7 @@ if(state.gwAuto) setGwAuto(true); else restoreGateway(F("gateway").value);
 const savedTab=ls.get("msan.tab","restore");
 switchTab(["upgrade","term","db"].includes(savedTab) ? savedTab : "restore");
 loadStatus().then(()=>{ if(!DB.data) toast("請先到「資料庫」頁匯入指令資料庫","info",4000); }).catch(e=>toast(e.message,"error",6000));
-markBaud(ls.get("rc.baud",null));
+markBaud(ls.get("rc.baud",null)); setSlow(slow);
 setBle("","藍牙未連線");
 if(!navigator.bluetooth) showBleNotice();
 feed("按「連線」，在清單裡選 BT578_BLE 開頭的轉接頭。\r\n");
