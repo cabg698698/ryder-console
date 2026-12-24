@@ -197,6 +197,7 @@ html:not(.linked) .term .cur{background:none;color:inherit}
 .dock{position:relative;background:var(--plate);padding:8px 0 10px;display:flex;flex-direction:column;gap:8px}
 .strip{display:flex;gap:6px;overflow-x:auto;padding:0 12px;scrollbar-width:none;align-items:center;overscroll-behavior-x:contain}
 .strip::-webkit-scrollbar{display:none}
+.ctx .say.cmdset{color:var(--muted)}
 .ctx .say{font-size:14px;color:var(--amber);font-weight:600;white-space:nowrap;margin-right:2px}
 .chipbtn{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);background:none;min-height:40px;padding:0 13px;border-radius:20px;font-size:14px;font-weight:600;white-space:nowrap;max-width:75vw}
 .chipbtn span{overflow:hidden;text-overflow:ellipsis}
@@ -226,6 +227,14 @@ details.adv[open]{display:flex;flex-direction:column;gap:12px}
 .cred b{display:block;font-size:16px}.cred .u{font:14px var(--mono);color:var(--muted)}
 .cred .c2{display:flex;gap:8px;margin-top:8px}.cred .c2 .btn{flex:1}
 .cred-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}.cred-form .full{grid-column:1/-1}
+.grp-strip{padding:0;margin:0 -2px;flex:none}
+.grp-strip .chipbtn.on{background:var(--plate3);border-color:var(--cable)}
+.grp-bar{display:flex;gap:8px;margin:2px 0 6px}.grp-bar .btn{flex:1}
+.sub-form{display:flex;flex-direction:column;gap:12px;background:var(--ink);border-radius:10px;padding:14px}
+.ta{width:100%;border-radius:9px;border:1px solid var(--line2);background:var(--well);font:16px/1.5 var(--mono);padding:10px 12px;outline:none;resize:vertical}
+.ta:focus{border-color:var(--cable)}
+.cmd-item .txt{flex:1;min-width:0;min-height:50px;display:flex;flex-direction:column;justify-content:center;border:0;background:none;text-align:left;padding:6px 0;overflow-wrap:anywhere}
+.cmd-item .txt b{font-size:15px}.cmd-item .txt span{font:14.5px var(--mono)}.cmd-item .txt b+span{color:var(--muted);font-size:13.5px}
 .cmd-item{display:flex;align-items:center;border-bottom:1px solid var(--line)}
 .cmd-item code{flex:1;min-width:0;min-height:46px;display:flex;align-items:center;font:15px var(--mono);overflow-wrap:anywhere;cursor:pointer}
 .cmd-item .star.on{background:none;color:var(--amber)} .cmd-item .star.on svg{fill:currentColor}
@@ -587,8 +596,19 @@ html.term-mode footer,body.term-full header{display:none}
 <!-- 常用指令 -->
 <div class="modal" id="cmdModal"><div class="panel dlg">
   <div class="dlg-head"><h3>常用指令</h3><button class="btn ghost icon" id="cmdClose" aria-label="關閉"><svg class="i"><use href="#i-x"/></svg></button></div>
-  <p>點指令會填進輸入框，確認後再送出。按星號固定在最前面。</p>
-  <div class="term-input" style="padding:0"><div class="input"><input id="favNew" placeholder="新增常用指令" aria-label="新增常用指令" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div><button class="btn" id="favAdd">新增</button></div>
+  <div class="strip grp-strip" id="grpTabs"></div>
+  <form class="sub-form" id="grpForm" hidden>
+    <div class="field" id="gModelWrap"><label for="gModel">從資料庫選型號</label><div class="input sel"><select id="gModel"></select></div></div>
+    <div class="field"><label for="gName">設備名稱</label><div class="input"><input id="gName" maxlength="30" placeholder="例：Dlink_3626" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
+    <div class="field"><label for="gMatch">自動切換（可不填）</label><div class="input"><input id="gMatch" maxlength="40" placeholder="提示字元裡的字，例：DAS-3626" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
+    <p class="note">連線後，提示字元含有這段字就會自動換到這組指令。</p>
+    <div class="dlg-actions"><button type="button" class="btn ghost danger" id="gDel">刪除設備</button><span class="spacer"></span><button type="button" class="btn" id="gCancel">取消</button><button class="btn primary sm">儲存</button></div>
+  </form>
+  <form class="sub-form" id="cmdForm" hidden>
+    <div class="field"><label for="cText" id="cTextLabel">指令</label><textarea class="ta" id="cText" rows="3" placeholder="show switch" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div>
+    <div class="field" id="cNameWrap"><label for="cName">按鈕名稱（可不填）</label><div class="input"><input id="cName" maxlength="20" placeholder="例：看版本" autocomplete="off"></div></div>
+    <div class="dlg-actions"><button type="button" class="btn ghost danger" id="cDel">刪除</button><span class="spacer"></span><button type="button" class="btn" id="cCancel">取消</button><button class="btn primary sm">儲存</button></div>
+  </form>
   <div id="cmdList"></div>
 </div></div>
 <!-- 常用帳密 -->
@@ -1864,30 +1884,93 @@ async function login(c){
 }
 
 /* 指令紀錄 */
-let hist=ls.get("rc.hist",[]), favs=ls.get("rc.favs",[]);
-if(!Array.isArray(hist)) hist=[]; if(!Array.isArray(favs)) favs=[];
+let hist=ls.get("rc.hist",[]);
+if(!Array.isArray(hist)) hist=[];
+/* 常用指令：每個設備一組，第一組「通用」所有設備都看得到。n=按鈕名稱 (可空)、c=指令 */
+let groups=ls.get("rc.groups",null), curG=ls.get("rc.curG",0);
+if(!Array.isArray(groups) || !groups.length){
+  const old=ls.get("rc.favs",[]); groups=[{name:"通用",match:"",cmds:(Array.isArray(old)?old:[]).map(c=>({n:"",c}))}];
+}
+if(!(curG>=0 && curG<groups.length)) curG=0;
+const saveGroups=()=>{ if(!ls.set("rc.groups",groups)) toast("儲存失敗（手機瀏覽器儲存空間不足）","error"); ls.set("rc.curG",curG); };
+const pickGroup=i=>{ curG=i; ls.set("rc.curG",i); };
+const promptHost=l=>devState(l)==="prompt" ? l.replace(/[:(#>$].*$/,"") : "";
+// 換到另一台設備時，依提示字元自動切換；同一台上手動改選則尊重使用者
+let lastHost="";
+function autoGroup(l){
+  const h=promptHost(l); if(!h || h===lastHost) return; lastHost=h;
+  const i=groups.findIndex((g,k)=>k && g.match && l.toLowerCase().includes(g.match.toLowerCase()));
+  if(i>0 && i!==curG) pickGroup(i);
+}
+const favList=()=>[...(curG ? groups[curG].cmds : []),...groups[0].cmds];
 function remember(c){
   c=c.trim(); if(c.length<2 || /pass|secret|\bkey\b|community/i.test(c)) return;   // 含密碼的指令不留紀錄
   hist=[c,...hist.filter(x=>x!==c)].slice(0,40); ls.set("rc.hist",hist);
 }
 function fillCmd(c){ F("cmd").value=c; closeSheet("#cmdModal"); F("cmd").focus(); renderCtx(); }
+let editC=-1, editG=-1;
 function renderCmds(){
-  const item=(c,on)=>`<div class="cmd-item"><code data-fill="${esc(c)}">${esc(c)}</code><button class="btn ghost icon star ${on?"on":""}" data-star="${esc(c)}" aria-label="${on?"取消固定":"固定"}">${icon("star")}</button></div>`;
-  const rest=hist.filter(c=>!favs.includes(c));
-  $("#cmdList").innerHTML=favs.map(c=>item(c,true)).join("")+(rest.length?`<h4>最近用過</h4>`+rest.map(c=>item(c,false)).join(""):"")
-    || `<div class="empty-note">送出過的指令會出現在這裡</div>`;
+  $("#grpTabs").innerHTML=groups.map((g,i)=>`<button class="chipbtn ${i===curG?"on":""}" data-g="${i}"><span>${esc(g.name)}</span></button>`).join("")+`<button class="chipbtn" data-g="new">${icon("plus")}新增設備</button>`;
+  const g=groups[curG], used=new Set(favList().map(x=>x.c)), rest=hist.filter(c=>!used.has(c));
+  const item=(x,act)=>`<div class="cmd-item"><button class="txt" data-fill="${esc(x.c)}">${x.n?`<b>${esc(x.n)}</b>`:""}<span>${esc(x.c)}</span></button>${act}</div>`;
+  $("#cmdList").innerHTML=`<div class="grp-bar"><button class="btn" data-act="add">${icon("plus")}新增指令</button>${curG?`<button class="btn" data-act="grp">${icon("edit")}編輯設備</button>`:""}</div>`
+    +(g.cmds.map((x,i)=>item(x,`${i?`<button class="btn ghost icon" data-up="${i}" aria-label="往前移">${icon("arrow-up")}</button>`:""}<button class="btn ghost icon" data-ed="${i}" aria-label="編輯">${icon("edit")}</button>`)).join("")
+      || `<div class="empty-note">${curG?`「${esc(g.name)}」還沒有指令`:"這裡放所有設備都會用到的指令"}</div>`)
+    +(rest.length?`<h4>最近用過</h4>`+rest.slice(0,15).map(c=>item({n:"",c},`<button class="btn ghost" data-keep="${esc(c)}">加入</button>`)).join(""):"");
+  const on=$("#grpTabs .on"); if(on) $("#grpTabs").scrollLeft=Math.max(0,on.offsetLeft-60);
 }
-$("#cmdBtn").onclick=()=>{ renderCmds(); openSheet("#cmdModal"); };
-$("#cmdList").onclick=e=>{
-  const st=e.target.closest("[data-star]"), f=e.target.closest("[data-fill]");
-  if(st){ const c=st.dataset.star; favs=favs.includes(c) ? favs.filter(x=>x!==c) : [...favs,c]; ls.set("rc.favs",favs); renderCmds(); renderCtx(); }
-  else if(f) fillCmd(f.dataset.fill);
+function closeForms(){ $("#grpForm").hidden=$("#cmdForm").hidden=true; $("#cmdList").hidden=false; }
+function openCmdForm(i){
+  editC=i; const x=groups[curG].cmds[i]||{n:"",c:""};
+  F("cText").value=x.c; F("cName").value=x.n; $("#cDel").hidden=i<0;
+  $("#cTextLabel").textContent=i<0 ? `加到「${groups[curG].name}」，可貼上多行，一行一個指令` : "指令";
+  $("#cNameWrap").hidden=false; $("#grpForm").hidden=true; $("#cmdForm").hidden=false; $("#cmdList").hidden=true; F("cText").focus();
+}
+function openGrpForm(i){
+  editG=i; const g=groups[i]||{name:"",match:""}, have=new Set(groups.map(x=>x.name)), models=(DB.data?.devices||[]).map(d=>d.name).filter(n=>!have.has(n));
+  $("#gModelWrap").hidden=i>=0 || !models.length;
+  F("gModel").innerHTML=`<option value="">不選，自己輸入名稱</option>`+models.map(n=>`<option>${esc(n)}</option>`).join("");
+  F("gName").value=g.name; F("gMatch").value=i<0 && isConnected() ? promptHost(lastLine()) : g.match; $("#gDel").hidden=i<0;
+  $("#cmdForm").hidden=true; $("#grpForm").hidden=false; $("#cmdList").hidden=true;
+}
+F("gModel").onchange=()=>{ if(F("gModel").value) F("gName").value=F("gModel").value; };
+F("cText").addEventListener("input",()=>{ $("#cNameWrap").hidden=editC<0 && F("cText").value.trim().includes("\n"); });
+$("#cCancel").onclick=$("#gCancel").onclick=closeForms;
+$("#grpTabs").onclick=e=>{ const b=e.target.closest("[data-g]"); if(!b) return; closeForms(); if(b.dataset.g==="new") return openGrpForm(-1); pickGroup(+b.dataset.g); renderCmds(); renderCtx(); };
+$("#grpForm").onsubmit=e=>{
+  e.preventDefault(); const name=F("gName").value.trim(), match=F("gMatch").value.trim();
+  if(!name) return toast("請輸入設備名稱","warn");
+  if(groups.some((g,i)=>i!==editG && g.name.toLowerCase()===name.toLowerCase())) return toast(`已經有「${name}」了`,"warn");
+  if(editG<0){ groups.push({name,match,cmds:[]}); curG=groups.length-1; } else Object.assign(groups[editG],{name,match});
+  saveGroups(); closeForms(); renderCmds(); renderCtx();
 };
-$("#favAdd").onclick=()=>{ const v=F("favNew").value.trim(); if(!v) return; if(!favs.includes(v)) favs.push(v); ls.set("rc.favs",favs); F("favNew").value=""; renderCmds(); renderCtx(); };
+$("#gDel").onclick=async()=>{
+  const g=groups[editG]; if(!await dialog({title:`刪除「${g.name}」？`, message:`這組的 ${g.cmds.length} 個常用指令會一起刪除。`, ok:"刪除", danger:true})) return;
+  groups.splice(editG,1); curG=0; saveGroups(); closeForms(); renderCmds(); renderCtx();
+};
+$("#cmdForm").onsubmit=e=>{
+  e.preventDefault(); const list=F("cText").value.split("\n").map(x=>x.trim()).filter(Boolean), n=F("cName").value.trim(), cmds=groups[curG].cmds;
+  if(!list.length) return toast("請輸入指令","warn");
+  const rows=list.map(c=>({n:list.length===1?n:"",c}));
+  if(editC>=0) cmds.splice(editC,1,...rows); else rows.forEach(x=>{ const k=cmds.findIndex(y=>y.c===x.c); if(k<0) cmds.push(x); else if(x.n) cmds[k]=x; });
+  saveGroups(); closeForms(); renderCmds(); renderCtx();
+};
+$("#cDel").onclick=()=>{ groups[curG].cmds.splice(editC,1); saveGroups(); closeForms(); renderCmds(); renderCtx(); };
+$("#cmdBtn").onclick=()=>{ closeForms(); openSheet("#cmdModal"); renderCmds(); };
+$("#cmdList").onclick=e=>{
+  const b=e.target.closest("button"); if(!b) return; const d=b.dataset, cmds=groups[curG].cmds;
+  if(d.act==="add") return openCmdForm(-1);
+  if(d.act==="grp") return openGrpForm(curG);
+  if(d.ed!=null) return openCmdForm(+d.ed);
+  if(d.fill!=null) return fillCmd(d.fill);
+  if(d.up!=null){ const i=+d.up; [cmds[i-1],cmds[i]]=[cmds[i],cmds[i-1]]; } else if(d.keep!=null) cmds.push({n:"",c:d.keep});
+  saveGroups(); renderCmds(); renderCtx();
+};
 
 let ctxHtml="", ctxActs=[];
 function renderCtx(){
-  const l=lastLine(), st=devState(l), typed=F("cmd").value, acts=[], out=[];
+  const l=lastLine(); if(isConnected()) autoGroup(l);
+  const st=devState(l), typed=F("cmd").value, acts=[], out=[];
   const chip=(label,fn,cls="")=>{ out.push(`<button class="chipbtn ${cls}" data-i="${acts.length}"><span>${esc(label)}</span></button>`); acts.push(fn); };
   const say=t=>out.push(`<span class="say">${t}</span>`);
   if(isConnected()){
@@ -1905,8 +1988,10 @@ function renderCtx(){
     else if(st==="pass") creds.forEach(c=>chip("送密碼 "+c.name,()=>sendSecret(c.pass),"go"));
     else if(st==="confirm"){ say("設備要求確認"); chip("Y 確定",()=>sendLine("y")); chip("N 取消",()=>sendLine("n")); }
     else {
-      const pool=[...favs,...hist.filter(c=>!favs.includes(c))], t=typed.trim().toLowerCase();
-      (t ? pool.filter(c=>c.toLowerCase().includes(t) && c!==typed.trim()) : pool).slice(0,10).forEach(c=>chip(c,()=>fillCmd(c),"cmd"));
+      const fav=favList(), seen=new Set(), t=typed.trim().toLowerCase();
+      const pool=[...fav,...hist.map(c=>({n:"",c}))].filter(x=>!seen.has(x.c) && seen.add(x.c));
+      if(curG && !t) out.push(`<span class="say cmdset">${esc(groups[curG].name)}</span>`);
+      (t ? pool.filter(x=>(x.c+" "+x.n).toLowerCase().includes(t) && x.c!==typed.trim()) : pool).slice(0,t?10:Math.max(fav.length,10)).forEach(x=>chip(x.n||x.c,()=>fillCmd(x.c),x.n?"":"cmd"));
     }
   }
   ctxActs=acts;
