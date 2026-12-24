@@ -270,7 +270,7 @@ details.adv[open]{display:flex;flex-direction:column;gap:12px}
 .file-btn{position:relative;overflow:hidden}.file-btn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:0;cursor:pointer}
 .privacy{font-size:14px;color:var(--muted)}.privacy svg{display:none}
 .db-grid>.panel{min-width:0}
-.db-models{grid-column:2;grid-row:1/span 3}
+.db-models{grid-column:2;grid-row:1/span 2}
 .howto{margin:0;padding-left:20px;font-size:14px;color:var(--muted)}.howto li+li{margin-top:8px}.howto b{color:var(--text)}
 .adm-search{display:flex;align-items:center;gap:8px;margin:12px 14px 4px;padding:0 12px;border-radius:9px;background:var(--well);color:var(--dim)}
 .adm-search input{flex:1;min-width:0;height:44px;border:0;outline:0;background:none;font-size:16px;color:var(--text)}
@@ -545,19 +545,6 @@ html.term-mode footer,body.term-full header{display:none}
             <li>在這裡按 <b>匯入資料庫</b>，從 OneDrive 選這個 .db 檔。<br>若點了檔案沒反應：先打開 OneDrive App 確認還在登入狀態（登出後要重新登入）。仍不行時，在 OneDrive App 先把檔案存到手機（iPhone：「⋯ → 分享 → 儲存到檔案 → 我的 iPhone」；安卓：「⋮ → 下載／儲存」），再從手機裡匯入。</li>
             <li>電腦上的指令有修改時，重新匯出、再匯入一次即可更新。</li>
           </ol>
-        </div>
-      </div>
-      <div class="panel" id="tmPanel">
-        <div class="adm-head"><h3>同仁共用資料</h3><span class="tag-n" id="tmState"></span></div>
-        <div class="db-body">
-          <div class="imp-stats" id="tmStats"></div>
-          <p class="privacy" id="tmNote" style="margin:0"></p>
-          <button class="btn primary" id="tmPub"><svg class="i"><use href="#i-send"/></svg>發佈更新給所有同仁</button>
-          <button class="btn" id="tmLink"><svg class="i"><use href="#i-copy"/></svg>複製同仁啟用連結</button>
-          <button class="btn" id="tmNow"><svg class="i"><use href="#i-refresh"/></svg>立即檢查更新</button>
-          <button class="btn" id="tmCode"><svg class="i"><use href="#i-key"/></svg>輸入啟用碼</button>
-          <button class="btn" id="tmNew"><svg class="i"><use href="#i-plus"/></svg>我是管理者，建立共用資料</button>
-          <button class="btn ghost danger" id="tmRotate"><svg class="i"><use href="#i-refresh"/></svg>更換啟用碼</button>
         </div>
       </div>
       <div class="panel" id="bkPanel">
@@ -1446,7 +1433,7 @@ function dialog({title, message="", input=null, placeholder="", select=null, ok=
    資料庫：匯入 .db → 存在這支手機的瀏覽器
    ===================================================================== */
 function renderDbView(){
-  renderBk(); renderTeam();
+  renderBk();
   const d=DB.data, devs=d?.devices||[];
   $("#dbState").textContent = devs.length ? "已匯入" : "未匯入";
   const blocks=devs.reduce((a,x)=>a+x.blocks.length,0);
@@ -1530,7 +1517,7 @@ $("#dbClear").onclick=async()=>{
 /* =====================================================================
    備份與還原：內容用密碼加密 (AES-256-GCM)，沒有密碼打不開
    ===================================================================== */
-const BK_HEAD="RCBK1:", BK_KEYS=["rc.creds","rc.groups","rc.cfg","rc.hist","rc.db","msan.recent","rc.team"];
+const BK_HEAD="RCBK1:", BK_KEYS=["rc.creds","rc.groups","rc.cfg","rc.hist","rc.db","msan.recent"];
 const b64=u=>{ let o=""; for(let i=0;i<u.length;i+=8192) o+=String.fromCharCode(...u.subarray(i,i+8192)); return btoa(o); };
 const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function bkKey(pw,salt,use){
@@ -1583,13 +1570,12 @@ function bkMerge(d){
   out["rc.hist"]=[...new Set([...hist,...(d["rc.hist"]||[])])].slice(0,40);
   const rec=getRecent(), key=x=>[x.ip,x.location,x.serial,x.device].join("|");
   out["msan.recent"]=[...rec,...(d["msan.recent"]||[]).filter(x=>!rec.some(y=>key(y)===key(x)))].slice(0,12);
-  if(!team.key && d["rc.team"]?.key) out["rc.team"]=d["rc.team"];
   if(ls.get("rc.cfg",null)==null && d["rc.cfg"]) out["rc.cfg"]=d["rc.cfg"];
   const nd=d["rc.db"]; if(nd?.devices?.length && (!DB.data || String(nd.updated||"")>String(DB.data.updated||""))){ out["rc.db"]=nd; sum.db=true; }
   return {out,sum};
 }
 let bkMode="out", bkResult="", bkFileText="";
-const bkName=()=>{ if(bkMode==="pub") return "shared.txt"; const d=new Date(), z=n=>String(n).padStart(2,"0"); return `緊急救援${bkMode==="team"?"設定包":"備份"}_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}.txt`; };
+const bkName=()=>{ const d=new Date(), z=n=>String(n).padStart(2,"0"); return `緊急救援${bkMode==="team"?"設定包":"備份"}_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}.txt`; };
 function openBk(mode){
   bkMode=mode; bkResult=bkFileText=""; const out=mode!=="in", team=mode==="team", n=bkCount(bkNow());
   $("#bkTitle").textContent=team?"分享給同仁":out?"備份":"還原／匯入";
@@ -1603,85 +1589,6 @@ function openBk(mode){
   $("#bkHint").textContent=team ? "同仁匯入這一個檔案就能使用，不必另外匯入資料庫。你的最近紀錄和畫面設定不會包進去。密碼請另外告訴同仁，不要和檔案放在一起。" : out ? `會備份 ${bkWords(bkCount(bkNow()))}。請設一組至少 8 個字的密碼，忘記就打不開備份。` : "可以選自己的備份，或同仁給你的設定包。內容會加進來，不會刪除手機上原有的資料。";
   $("#bkGo").textContent=team?"建立設定包":out?"建立備份":"匯入"; $("#bkForm").hidden=false; $("#bkDone").hidden=true; openSheet("#bkModal");
 }
-/* ---------- 同仁共用資料：網站上放一份加密檔 shared.txt，開網頁時自動套用 ----------
-   啟用碼是 130 bit 亂數，只存在手機和啟用連結 (# 後面，不會送到伺服器)。檔案裡沒有登入帳密清單。 */
-const TM_FILE="shared.txt", TM_ABC="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-let team=ls.get("rc.team",null)||{};          // {key, owner, at, checked, groups, err}
-const saveTeam=()=>ls.set("rc.team",team);
-const tmNewKey=()=>[...crypto.getRandomValues(new Uint8Array(26))].map(x=>TM_ABC[x&31]).join("");
-const tmClean=t=>{ const m=String(t).match(/#k=([A-Za-z0-9-]+)/); return (m?m[1]:String(t)).toUpperCase().replace(/[^A-Z0-9]/g,""); };
-const tmUrl=()=>location.href.split(/[?#]/)[0];
-const tmTime=t=>t?new Date(t).toLocaleString("zh-TW",{hour12:false,month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}):"—";
-function renderTeam(){
-  const k=!!team.key, o=k&&!!team.owner;
-  $("#tmState").textContent=!k?"未啟用":o?"管理者":"自動更新";
-  $("#tmStats").hidden=!k;
-  $("#tmStats").innerHTML=`<div><span>資料版本</span><b style="font-size:15px">${tmTime(team.at)}</b></div><div><span>上次檢查</span><b style="font-size:15px">${tmTime(team.checked)}</b></div>`;
-  $("#tmNote").textContent=!k ? "啟用後，管理者修改的指令會在你打開網頁時自動更新，不用再匯入檔案。" : team.err ? team.err : o ? "修改指令資料庫或常用指令後，按「發佈更新」。你儲存的登入帳密不會發佈。" : "打開網頁時會自動檢查更新。沒有網路時使用上次的資料。";
-  $("#tmPub").hidden=$("#tmLink").hidden=$("#tmRotate").hidden=!o; $("#tmNow").hidden=!k; $("#tmCode").hidden=k&&!o?false:k; $("#tmNew").hidden=k;
-}
-/* 套用管理者的版本：上次來自管理者、這次已刪除的指令一併移除；自己加的保留 */
-function tmApply(o){
-  const nw=o.data["rc.groups"]||[], prev=team.groups||[], same=(a,b)=>a.name.toLowerCase()===b.name.toLowerCase();
-  let gs=groups.map((g,i)=>{
-    const p=i===0?prev[0]:prev.find((x,k)=>k&&same(x,g)); return {...g,cmds:p ? g.cmds.filter(c=>!p.cmds.some(y=>y.c===c.c)) : [...g.cmds]};
-  });
-  nw.forEach((g,i)=>{
-    let t=i===0?gs[0]:gs.find((x,k)=>k&&same(x,g));
-    if(!t){ t={name:g.name,match:"",cmds:[]}; gs.push(t); }
-    if(i) t.match=g.match||t.match;
-    t.cmds=[...g.cmds.map(c=>({...c})),...t.cmds.filter(c=>!g.cmds.some(y=>y.c===c.c))];
-  });
-  gs=gs.filter((g,i)=>!i || g.cmds.length || nw.some(x=>same(x,g)) || !prev.some(x=>same(x,g)));
-  const cur=groups[curG]?.name, old=[localStorage.getItem("rc.groups"),localStorage.getItem("rc.db")];
-  const nt={...team,at:o.at,groups:nw,checked:Date.now(),err:""};
-  const db=o.data["rc.db"];
-  if(!ls.set("rc.groups",gs) || (db && !ls.set("rc.db",db)) || !ls.set("rc.team",nt)){
-    ["rc.groups","rc.db"].forEach((k,i)=>old[i]==null?ls.del(k):localStorage.setItem(k,old[i])); throw new Error("手機瀏覽器的儲存空間不足，沒有更新");
-  }
-  groups=gs; if(db) DB.data=db; team=nt; curG=Math.max(0,groups.findIndex(g=>g.name===cur)); ls.set("rc.curG",curG);
-}
-let tmBusy=false;
-async function tmSync(manual){
-  if(!team.key || tmBusy) return; tmBusy=true;
-  const say=(m,t)=>{ if(manual) toast(m,t,5000); };
-  try{
-    let res; try{ res=await fetch(TM_FILE+"?t="+Date.now(),{cache:"no-store"}); }catch{ return say("沒有網路，先使用手機上的資料","warn"); }
-    if(res.status===404) return say("管理者還沒有發佈共用資料","info");
-    if(!res.ok) return say("暫時讀不到共用資料，請稍後再試","warn");
-    let o; try{ o=await bkOpen(await res.text(),team.key); }
-    catch{ team.err=team.owner?"網站上的檔案和目前的啟用碼不符，請重新按「發佈更新」。":"啟用碼不對或已更換，請向管理者索取新的啟用連結。"; saveTeam(); renderTeam(); toast(team.err,"warn",6000); return; }
-    if(o.at<=(team.at||0)){ team.checked=Date.now(); team.err=""; saveTeam(); renderTeam(); return say(team.owner&&o.at<team.at?"網站上還是舊版本。剛上傳的話，約 1～2 分鐘後會生效":"已經是最新版本","success"); }
-    if(!manual && document.querySelector(".modal.open")) return;      // 正在編輯，下次再套用
-    tmApply(o); await loadStatus(); renderDbView(); renderCtx(); toast(`已更新到 ${tmTime(o.at)} 的共用資料`,"success",3500);
-  }catch(e){ toast(e.message||String(e),"error",6000); }
-  finally{ tmBusy=false; }
-}
-async function tmJoin(code){
-  if(!/^[A-HJ-NP-Z2-9]{26}$/.test(code)) return toast("啟用碼不完整，請重新複製整段連結","warn",5000);
-  if(team.key===code) return tmSync(true);
-  team={key:code,groups:team.groups||[]}; saveTeam(); renderTeam(); await tmSync(true);
-}
-$("#tmCode").onclick=async()=>{ const v=await dialog({title:"輸入啟用碼",message:"貼上管理者給的啟用連結或啟用碼",input:"",ok:"啟用"}); if(v) tmJoin(tmClean(v)); };
-$("#tmNow").onclick=()=>tmSync(true);
-$("#tmNew").onclick=async()=>{
-  if(!await dialog({title:"建立共用資料？",message:"這支手機會成為管理者，用目前的指令資料庫和常用指令發佈給同仁。\n同仁請不要按這個，改用管理者給的啟用連結。",ok:"建立"})) return;
-  team={key:tmNewKey(),owner:true}; saveTeam(); renderTeam(); toast("已建立。接著按「發佈更新給所有同仁」","success",4000);
-};
-$("#tmRotate").onclick=async()=>{
-  if(!await dialog({title:"更換啟用碼？",message:"更換後要重新發佈，所有同仁也要重新點新的啟用連結才會收到更新。\n已經下載到手機上的舊資料不會消失。",ok:"更換",danger:true})) return;
-  team.key=tmNewKey(); saveTeam(); renderTeam(); toast("已更換。請重新發佈，並把新連結給同仁","success",5000);
-};
-$("#tmLink").onclick=async()=>{ await copyText(`${tmUrl()}#k=${team.key}`); toast("已複製。拿到連結的人都能讀取共用資料，請只給公司同仁","success",5000); };
-$("#tmPub").onclick=async()=>{
-  if(!DB.data) return toast("請先匯入指令資料庫","warn");
-  const at=Date.now(), data={"rc.db":DB.data,"rc.groups":groups};
-  try{ const t=await bkSeal({v:1,at,data},team.key); await bkOpen(t,team.key); bkMode="pub"; bkResult=t; }catch(e){ return toast(e.message||String(e),"error",6000); }
-  team.at=at; team.err=""; team.groups=[]; saveTeam(); renderTeam();
-  $("#bkTitle").textContent="發佈更新"; $("#bkForm").hidden=true; $("#bkDone").hidden=false;
-  $("#bkDoneText").textContent=`已產生 ${TM_FILE}（加密），包含 ${DB.data.devices.length} 個型號、${groups.reduce((a,g)=>a+g.cmds.length,0)} 個常用指令。\n把它上傳到放網頁的位置，蓋掉舊檔，檔名要維持 ${TM_FILE}。同仁下次打開網頁就會更新。`;
-  openSheet("#bkModal");
-};
 $("#bkOut").onclick=()=>openBk("out"); $("#bkIn").onclick=()=>openBk("in"); $("#bkTeam").onclick=()=>openBk("team"); $("#dbPack").onclick=()=>openBk("in");
 const closeBk=()=>{ closeSheet("#bkModal"); bkResult=bkFileText=""; F("bkPw").value=F("bkPw2").value=F("bkText").value=""; };
 $("#bkClose").onclick=closeBk;
@@ -1716,13 +1623,13 @@ $("#bkForm").onsubmit=async e=>{
       if(!ok) return closeBk();
       const old={}; for(const k in out) old[k]=localStorage.getItem(k);
       for(const k in out) if(!ls.set(k,out[k])){ for(const j in old) old[j]==null ? ls.del(j) : localStorage.setItem(j,old[j]); throw new Error("手機瀏覽器的儲存空間不足，沒有還原任何資料"); }
-      creds=out["rc.creds"]; groups=out["rc.groups"]; hist=out["rc.hist"]; if(out["rc.db"]) DB.data=out["rc.db"]; if(out["rc.team"]) team=out["rc.team"]; if(out["rc.cfg"]){ Object.assign(cfg,out["rc.cfg"]); cfg.tfs=+cfg.tfs||12; applyView(); showAuto(); }
+      creds=out["rc.creds"]; groups=out["rc.groups"]; hist=out["rc.hist"]; if(out["rc.db"]) DB.data=out["rc.db"]; if(out["rc.cfg"]){ Object.assign(cfg,out["rc.cfg"]); cfg.tfs=+cfg.tfs||12; applyView(); showAuto(); }
       closeBk(); await loadStatus(); renderDbView(); renderCtx(); toast("匯入完成","success",3000);
     }
   }catch(err){ toast(err.message||String(err),"error",6000); }
   finally{ go.disabled=false; go.textContent=label; }
 };
-const bkMark=()=>{ if(bkMode==="pub") return; if(bkMode==="out") ls.set("rc.bkAt",Date.now()); renderBk(); };
+const bkMark=()=>{ if(bkMode==="out") ls.set("rc.bkAt",Date.now()); renderBk(); };
 $("#bkShare").onclick=async()=>{
   const f=new File([bkResult],bkName(),{type:"text/plain"});
   if(navigator.canShare?.({files:[f]})) try{ await navigator.share({files:[f]}); bkMark(); return toast("檔案已送出","success",2500); }catch(e){ if(e?.name==="AbortError") return; }
@@ -2626,12 +2533,7 @@ F("date").value=yesterday();
 if(state.gwAuto) setGwAuto(true); else restoreGateway(F("gateway").value);
 const savedTab=ls.get("msan.tab","restore");
 switchTab(["upgrade","term","db"].includes(savedTab) ? savedTab : "restore");
-const hashKey=location.hash.startsWith("#k=") ? tmClean(location.hash) : "";
-if(hashKey) history.replaceState(null,"",location.pathname+location.search);
-const tmLinkOpen=k=>{ if(team.owner && team.key!==k) toast("這支手機是管理者，沒有套用連結裡的啟用碼","warn",5000); else return tmJoin(k); };
-window.addEventListener("hashchange",()=>{ if(location.hash.startsWith("#k=")){ const k=tmClean(location.hash); history.replaceState(null,"",location.pathname+location.search); tmLinkOpen(k); } });
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden && Date.now()-(team.checked||0)>6e5) tmSync(false); });
-loadStatus().then(async()=>{ await (hashKey ? tmLinkOpen(hashKey) : tmSync(false)); renderDbView(); if(!DB.data && !team.key) toast("第一次使用：請點管理者給的啟用連結，或到「資料庫」頁匯入","info",5000); }).catch(e=>toast(e.message,"error",6000));
+loadStatus().then(()=>{ if(!DB.data) toast("第一次使用：請到「資料庫」頁匯入設定包或指令資料庫","info",5000); }).catch(e=>toast(e.message,"error",6000));
 markBaud(ls.get("rc.baud",null)); setSlow(slow);
 setBle("","藍牙未連線");
 if(!navigator.bluetooth) showBleNotice();
