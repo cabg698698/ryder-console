@@ -563,9 +563,10 @@ html.term-mode footer,body.term-full header{display:none}
   <div class="dlg-head"><h3>終端機</h3><button class="btn ghost icon" id="termSheetClose" aria-label="關閉"><svg class="i"><use href="#i-x"/></svg></button></div>
   <div class="set-row"><button class="btn" id="fontDown">字縮小</button><button class="btn" id="fontUp">字放大</button><button class="btn" id="fit80">剛好 80 欄</button></div>
   <div class="set-row"><button class="btn" id="wrapBtn">自動換行</button><button class="btn" id="lightBtn">白底（戶外）</button></div>
+  <button class="btn" id="autoBtn"></button>
   <div class="set-row"><button class="btn" id="termCopy"><svg class="i"><use href="#i-copy"/></svg>複製全部</button><button class="btn" id="termClear"><svg class="i"><use href="#i-broom"/></svg>清除畫面</button></div>
   <button class="btn on" id="slowBtn" hidden>設備恢復 115200</button>
-  <p class="note">轉接頭一次只能暫存約 194 個字，整頁輸出可能缺字。出現分頁提示後請用「逐行讀完」。</p>
+  <p class="note">轉接頭一次只能暫存約 194 個字，第一頁仍可能缺字；之後的內容逐行讀就不會塞滿。</p>
   <div class="set-grid">
     <div class="field"><label for="cfgPace">整批送出方式</label><div class="input sel"><select id="cfgPace"><option value="smart">等設備回應再送</option><option value="fixed">固定時間間隔</option></select></div></div>
     <div class="field"><label for="cfgDelay">每行至少間隔</label><div class="input sel"><select id="cfgDelay"><option value="200">0.2 秒</option><option value="500">0.5 秒</option><option value="1000">1 秒</option><option value="2000">2 秒</option></select></div></div>
@@ -1615,7 +1616,7 @@ function enqueue(b){
 function drainRx(){
   rxTimer=0; const q=rxQueue; rxQueue=[];
   const t=q.map(b=>decoder.decode(b,{stream:true})).join("");
-  if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); checkOverflow(t); }
+  if(t){ rawLog=(rawLog+t).slice(-30000); rxAt=performance.now(); rxCount+=t.length; feed(t); checkOverflow(t); autoCheck(); }
 }
 /* BT578 的暫存區是 194 字的環形緩衝，設備一次送太多就會蓋掉還沒傳出的字。
    被蓋掉的位置會讀到後面的內容，所以同一段文字會在相隔剛好 194 字處出現兩次，用這點判斷有沒有缺字。 */
@@ -1829,7 +1830,19 @@ const sendKey = k => sendBytes(encoder.encode(k));
 async function waitFor(test, ms){ const end=performance.now()+ms; while(performance.now()<end){ if(test()) return true; if(!isConnected()) return false; await sleep(40); } return false; }
 // 一行一行讀到底：每次只要一小段，等設備送完再要下一段，藍牙來得及傳
 let draining=false;
+// 自己下的指令遇到分頁，就自動逐行讀；按過任何鍵或「停止」就不再自動
+let autoArm=false, autoTimer=0;
+const armAuto=()=>{ autoArm=cfg.auto!=="0"; };
+function autoCheck(){
+  clearTimeout(autoTimer); if(!autoArm) return;
+  autoTimer=setTimeout(()=>{
+    if(!autoArm || sender.running || draining) return;
+    const st=devState();
+    if(st==="pager"){ autoArm=false; drainPager(); } else if(st==="prompt") autoArm=false;
+  },450);
+}
 async function drainPager(){
+  autoArm=false; if(lossy==="now" && snap) cleanBurst();
   draining=true; renderCtx(); goBottom();
   try{
     for(let i=0;i<3000 && draining && isConnected() && devState()==="pager";i++){
@@ -1881,7 +1894,7 @@ function renderCtx(){
     if(l.startsWith("[已連線")) chip("喚醒設備",()=>sendKey(EOL[cfg.eol]),"go");
     if(lossy && !draining){ say("輸出有缺字"); if(st==="pager"){ chip("逐行讀完",drainPager,"go"); chip("離開",()=>sendKey(pagerKeys(l).quit)); }
       // D-Link：第一頁缺的欄位改用輸出較短的查詢指令補看 (只讀取，不改設定)
-      else if(st==="prompt" && /^(DAS|DGS|DES)-/i.test(l)) [["查 IP／遮罩","show ipif System"],["查 Gateway","show iproute"],["查韌體版本","show firmware information"]].forEach(([n,c])=>chip(n,()=>sendLine(c),"go"));
+      else if(st==="prompt" && /^(DAS|DGS|DES)-/i.test(l)) [["查 IP／遮罩","show ipif System"],["查 Gateway","show iproute"],["查韌體版本","show firmware information"]].forEach(([n,c])=>chip(n,()=>{ armAuto(); sendLine(c); },"go"));
       chip("忽略",()=>{ lossy=false; renderCtx(); }); }
     else if(draining){ say("讀取中"); chip("停止",()=>{ draining=false; }); }
     else if(st==="pager"){
@@ -1902,7 +1915,7 @@ function renderCtx(){
   inp.classList.toggle("secret",secret);
   inp.placeholder = !isConnected() ? "連線後輸入指令" : secret ? "輸入密碼" : l && l[0]!=="[" && st!=="pager" ? (l.length>30 ? "…"+l.slice(-30) : l) : "輸入指令";
 }
-$("#ctx").onclick=e=>{ const b=e.target.closest("[data-i]"); if(b){ goBottom(); ctxActs[+b.dataset.i]?.(); } };
+$("#ctx").onclick=e=>{ const b=e.target.closest("[data-i]"); if(b){ autoArm=false; goBottom(); ctxActs[+b.dataset.i]?.(); } };
 F("cmd").addEventListener("input",()=>renderCtx());
 // 按按鍵列時不要讓鍵盤收起來
 $("#dock").addEventListener("mousedown",e=>{ if(e.target.closest("button")) e.preventDefault(); });
@@ -1911,12 +1924,14 @@ $("#kbHide").onclick=()=>F("cmd").blur();
 const KEYMAP={"\\t":"\t","\\x03":"\x03","\\x08":"\x08","\\x1a":"\x1a","\\x1b":"\x1b","\\x1b[A":"\x1b[A","\\x1b[B":"\x1b[B"};
 document.querySelectorAll("[data-key]").forEach(b=>b.onclick=()=>{
   const k=b.dataset.key, inp=F("cmd");
+  autoArm=false;
   if(k==="enter" && inp.value) return submitCmd();
   if(k==="\\x08" && inp.value){ inp.value=inp.value.slice(0,-1); return renderCtx(); }
   if(!isConnected()) return toast("藍牙尚未連線","warn");
   goBottom();
   // Tab / ? 補完：把已輸入的字一起送給設備，補完結果直接顯示在畫面上
-  if((k==="\\t"||k==="?") && inp.value){ const t=inp.value; inp.value=""; sendKey(t+(KEYMAP[k]??k)); return renderCtx(); }
+  if((k==="\\t"||k==="?") && inp.value){ const t=inp.value; inp.value=""; if(k==="?") armAuto(); sendKey(t+(KEYMAP[k]??k)); return renderCtx(); }
+  if(k==="?") armAuto();
   sendKey(k==="enter" ? EOL[cfg.eol] : (KEYMAP[k] ?? k));
 });
 async function submitCmd(){
@@ -1925,7 +1940,7 @@ async function submitCmd(){
   if(st==="prompt" && !await saveGuard([v])) return;
   goBottom(); inp.value="";
   if(st==="prompt") lossy=false;
-  if(st==="pass") sendSecret(v); else { if(st!=="login") remember(v); sendLine(v); }
+  if(st==="pass") sendSecret(v); else { if(st!=="login") remember(v); if(st==="prompt") armAuto(); sendLine(v); }
   renderCtx();
 }
 $("#jumpBtn").onclick=goBottom;
@@ -1972,6 +1987,8 @@ function applyView(){
 $("#fontDown").onclick=()=>{ cfg.tfs=Math.max(6,cfg.tfs-1); saveCfg(); applyView(); scheduleRender(true); };
 $("#fontUp").onclick=()=>{ cfg.tfs=Math.min(20,cfg.tfs+1); saveCfg(); applyView(); scheduleRender(true); };
 $("#wrapBtn").onclick=()=>{ cfg.wrap = cfg.wrap==="1" ? "0" : "1"; saveCfg(); applyView(); scheduleRender(true); };
+const showAuto=()=>{ const on=cfg.auto!=="0"; $("#autoBtn").classList.toggle("on",on); $("#autoBtn").textContent="遇到分頁自動逐行讀："+(on?"開":"關"); };
+$("#autoBtn").onclick=()=>{ cfg.auto=cfg.auto==="0" ? "1" : "0"; autoArm=false; saveCfg(); showAuto(); }; showAuto();
 $("#lightBtn").onclick=()=>{ cfg.light = cfg.light==="1" ? "0" : "1"; saveCfg(); applyView(); };
 // 80 欄剛好塞滿螢幕寬度 (橫拿最適合)
 $("#fit80").onclick=()=>{
