@@ -250,6 +250,7 @@ details.adv[open]{display:flex;flex-direction:column;gap:12px}
 .grp-strip .chipbtn.on{background:var(--plate3);border-color:var(--cable)}
 .grp-bar{display:flex;gap:8px;margin:2px 0 6px}.grp-bar .btn{flex:1}
 .sub-form{display:flex;flex-direction:column;gap:12px;background:var(--ink);border-radius:10px;padding:14px}
+.what{display:flex;flex-direction:column}.what label{display:flex;align-items:center;gap:12px;min-height:50px;border-bottom:1px solid var(--line);font-weight:600}.what input{width:21px;height:21px;accent-color:var(--cable);flex:none}.what small{display:block;font-size:13.5px;font-weight:400;color:var(--muted)}
 .ta{width:100%;border-radius:9px;border:1px solid var(--line2);background:var(--well);font:16px/1.5 var(--mono);padding:10px 12px;outline:none;resize:vertical}
 .ta:focus{border-color:var(--cable)}
 .cmd-item .txt{flex:1;min-width:0;min-height:50px;display:flex;flex-direction:column;justify-content:center;border:0;background:none;text-align:left;padding:6px 0;overflow-wrap:anywhere}
@@ -535,6 +536,7 @@ html.term-mode footer,body.term-full header{display:none}
           <div class="imp-file" id="dbFile"></div>
           <div class="db-actions">
             <label class="btn primary sm file-btn" id="dbImport"><svg class="i"><use href="#i-upload"/></svg>匯入資料庫（.db）<input type="file" id="importFile"></label>
+            <button class="btn" id="dbPack"><svg class="i"><use href="#i-file"/></svg>匯入同仁給的設定包</button>
             <button class="btn ghost danger" id="dbClear"><svg class="i"><use href="#i-trash"/></svg>清除手機上的資料</button>
           </div>
           <div class="privacy"><svg class="i"><use href="#i-info"/></svg><span>指令資料（含帳密、ACL）只存在這支手機的瀏覽器裡，不會上傳到任何地方，也不在網站的程式碼中。換手機或清除瀏覽器資料後需要重新匯入。</span></div>
@@ -550,7 +552,8 @@ html.term-mode footer,body.term-full header{display:none}
         <div class="db-body">
           <div class="imp-stats" id="bkStats"></div>
           <p class="privacy" id="bkNote" style="margin:0"></p>
-          <div class="set-row"><button class="btn" id="bkOut"><svg class="i"><use href="#i-download"/></svg>備份</button><button class="btn" id="bkIn"><svg class="i"><use href="#i-upload"/></svg>還原備份</button></div>
+          <div class="set-row"><button class="btn" id="bkOut"><svg class="i"><use href="#i-download"/></svg>備份</button><button class="btn" id="bkIn"><svg class="i"><use href="#i-upload"/></svg>還原／匯入</button></div>
+          <button class="btn" id="bkTeam"><svg class="i"><use href="#i-send"/></svg>做成設定包，分享給同仁</button>
         </div>
       </div>
       <div class="panel adm-col db-models">
@@ -603,16 +606,17 @@ html.term-mode footer,body.term-full header{display:none}
 <div class="modal" id="bkModal"><div class="panel dlg">
   <div class="dlg-head"><h3 id="bkTitle"></h3><button class="btn ghost icon" id="bkClose" aria-label="關閉"><svg class="i"><use href="#i-x"/></svg></button></div>
   <form class="sub-form" id="bkForm" style="background:none;padding:0">
-    <div class="db-actions" id="bkPick"><label class="btn file-btn"><svg class="i"><use href="#i-file"/></svg><span id="bkFileName">選擇備份檔</span><input type="file" id="bkFile"></label><button type="button" class="btn" id="bkPaste">改用貼上文字</button></div>
+    <div class="db-actions" id="bkPick"><label class="btn file-btn"><svg class="i"><use href="#i-file"/></svg><span id="bkFileName">選擇檔案</span><input type="file" id="bkFile"></label><button type="button" class="btn" id="bkPaste">改用貼上文字</button></div>
     <textarea class="ta" id="bkText" rows="4" placeholder="貼上備份文字" aria-label="備份文字" hidden autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
     <p id="bkHint"></p>
+    <div id="bkWhat" class="what"><label><input type="checkbox" id="wDb"><span>指令資料庫<small id="wDbN"></small></span></label><label><input type="checkbox" id="wCmd"><span>常用指令<small id="wCmdN"></small></span></label><label><input type="checkbox" id="wCred"><span>我儲存的登入帳密<small id="wCredN"></small></span></label></div>
     <div class="field"><label for="bkPw">備份密碼 <span class="tag manual" id="bkShow">顯示</span></label><div class="input"><input id="bkPw" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
     <div class="field" id="bkPw2Wrap"><label for="bkPw2">再輸入一次</label><div class="input"><input id="bkPw2" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
     <button class="btn primary" id="bkGo"></button>
   </form>
   <div id="bkDone" hidden style="flex-direction:column;gap:10px;display:flex">
     <p id="bkDoneText"></p>
-    <button class="btn primary" id="bkShare"><svg class="i"><use href="#i-upload"/></svg>儲存或傳送備份檔</button>
+    <button class="btn primary" id="bkShare"><svg class="i"><use href="#i-upload"/></svg>儲存或傳送檔案</button>
     <button class="btn" id="bkCopy"><svg class="i"><use href="#i-copy"/></svg>複製成文字</button>
   </div>
 </div></div>
@@ -1437,7 +1441,7 @@ function renderDbView(){
     <div><span>資料更新時間</span><b style="font-size:13px;margin-top:6px">${esc(d?.updated||"—")}</b></div>`;
   $("#dbFile").innerHTML = d ? `${icon("file")}<span>${esc(d.filename||"Device_Command.db")}<br><small style="color:var(--dim);font-family:var(--sans);font-weight:400">匯入於 ${esc(new Date(d.importedAt).toLocaleString("zh-TW",{hour12:false}))}</small></span>`
                              : `${icon("info")}<span style="font-family:var(--sans);font-weight:500;color:var(--muted)">尚未匯入資料庫，請按下方「匯入資料庫」。</span>`;
-  $("#dbClear").disabled=!d;
+  $("#dbClear").hidden=!d;
   $("#dbCount").textContent=devs.length;
   const q=F("dbSearch").value.trim().toLowerCase();
   $("#dbModels").innerHTML = devs.filter(x=>x.name.toLowerCase().includes(q)).map(x=>`
@@ -1571,16 +1575,21 @@ function bkMerge(d){
   return {out,sum};
 }
 let bkMode="out", bkResult="", bkFileText="";
-const bkName=()=>{ const d=new Date(), z=n=>String(n).padStart(2,"0"); return `緊急救援備份_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}.txt`; };
+const bkName=()=>{ const d=new Date(), z=n=>String(n).padStart(2,"0"); return `緊急救援${bkMode==="team"?"設定包":"備份"}_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}.txt`; };
 function openBk(mode){
-  bkMode=mode; bkResult=bkFileText=""; const out=mode==="out";
-  $("#bkTitle").textContent=out?"備份":"還原備份";
-  $("#bkPick").hidden=out; $("#bkText").hidden=true; F("bkText").value=""; $("#bkFileName").textContent="選擇備份檔"; F("bkFile").value="";
+  bkMode=mode; bkResult=bkFileText=""; const out=mode!=="in", team=mode==="team", n=bkCount(bkNow());
+  $("#bkTitle").textContent=team?"分享給同仁":out?"備份":"還原／匯入";
+  $("#bkWhat").hidden=!team;
+  if(team){
+    $("#wDbN").textContent=n.models?`${n.models} 個型號，更新 ${String(DB.data?.updated||"").slice(0,16)}。指令裡含設備帳密與 ACL`:"尚未匯入"; $("#wCmdN").textContent=`${n.devs} 個設備、${n.cmds} 個指令`; $("#wCredN").textContent=`${n.creds} 組。勾選後，拿到設定包和密碼的人都能使用`;
+    F("wDb").checked=n.models>0; F("wDb").disabled=!n.models; F("wCmd").checked=n.cmds>0; F("wCmd").disabled=!n.cmds; F("wCred").checked=false; F("wCred").disabled=!n.creds;
+  }
+  $("#bkPick").hidden=out; $("#bkText").hidden=true; F("bkText").value=""; $("#bkFileName").textContent="選擇檔案"; F("bkFile").value="";
   $("#bkPw2Wrap").hidden=!out; F("bkPw").value=F("bkPw2").value=""; F("bkPw").type=F("bkPw2").type="password"; $("#bkShow").textContent="顯示";
-  $("#bkHint").textContent=out ? `會備份 ${bkWords(bkCount(bkNow()))}。請設一組至少 8 個字的密碼，忘記就打不開備份。` : "還原會加進目前的資料，不會刪除手機上原有的內容。";
-  $("#bkGo").textContent=out?"建立備份":"還原"; $("#bkForm").hidden=false; $("#bkDone").hidden=true; openSheet("#bkModal");
+  $("#bkHint").textContent=team ? "同仁匯入這一個檔案就能使用，不必另外匯入資料庫。你的最近紀錄和畫面設定不會包進去。密碼請另外告訴同仁，不要和檔案放在一起。" : out ? `會備份 ${bkWords(bkCount(bkNow()))}。請設一組至少 8 個字的密碼，忘記就打不開備份。` : "可以選自己的備份，或同仁給你的設定包。內容會加進來，不會刪除手機上原有的資料。";
+  $("#bkGo").textContent=team?"建立設定包":out?"建立備份":"匯入"; $("#bkForm").hidden=false; $("#bkDone").hidden=true; openSheet("#bkModal");
 }
-$("#bkOut").onclick=()=>openBk("out"); $("#bkIn").onclick=()=>openBk("in");
+$("#bkOut").onclick=()=>openBk("out"); $("#bkIn").onclick=()=>openBk("in"); $("#bkTeam").onclick=()=>openBk("team"); $("#dbPack").onclick=()=>openBk("in");
 const closeBk=()=>{ closeSheet("#bkModal"); bkResult=bkFileText=""; F("bkPw").value=F("bkPw2").value=F("bkText").value=""; };
 $("#bkClose").onclick=closeBk;
 $("#bkPaste").onclick=()=>{ $("#bkText").hidden=false; F("bkText").focus(); };
@@ -1589,7 +1598,8 @@ F("bkFile").addEventListener("change",async()=>{ const f=F("bkFile").files[0]; i
 $("#bkForm").onsubmit=async e=>{
   e.preventDefault(); const pw=F("bkPw").value, go=$("#bkGo"), label=go.textContent;
   if(!crypto?.subtle) return toast("這個瀏覽器不支援加密，請用 Bluefy 或 Chrome 開啟 https 網址","error",5000);
-  if(bkMode==="out"){
+  if(bkMode!=="in"){
+    if(bkMode==="team" && !F("wDb").checked && !F("wCmd").checked && !F("wCred").checked) return toast("請至少勾選一項","warn");
     if(pw.length<8) return toast("密碼至少要 8 個字","warn");
     if(pw!==F("bkPw2").value) return toast("兩次輸入的密碼不一樣","warn");
   }else{
@@ -1598,29 +1608,31 @@ $("#bkForm").onsubmit=async e=>{
   }
   document.activeElement?.blur(); go.disabled=true; go.textContent="處理中"; await sleep(30);
   try{
-    if(bkMode==="out"){
-      const data=bkNow(), text=await bkSeal({v:1,at:Date.now(),data},pw);
+    if(bkMode!=="in"){
+      let data=bkNow();
+      if(bkMode==="team"){ const all=data; data={}; if(F("wDb").checked) data["rc.db"]=all["rc.db"]; if(F("wCmd").checked) data["rc.groups"]=all["rc.groups"]; if(F("wCred").checked) data["rc.creds"]=all["rc.creds"]; }
+      const text=await bkSeal({v:1,at:Date.now(),data},pw);
       await bkOpen(text,pw);                         // 先確認自己打得開才交出去
       bkResult=text; F("bkPw").value=F("bkPw2").value="";
-      $("#bkDoneText").textContent=`備份好了，包含 ${bkWords(bkCount(data))}。\n請存到 OneDrive，或傳到新手機。`;
+      $("#bkDoneText").textContent=bkMode==="team" ? `設定包好了，包含 ${bkWords(bkCount(data))}。\n請放到公司 OneDrive 或 Teams，權限設為只有公司人員。` : `備份好了，包含 ${bkWords(bkCount(data))}。\n請存到 OneDrive，或傳到新手機。`;
       $("#bkForm").hidden=true; $("#bkDone").hidden=false;
     }else{
       const o=await bkOpen(F("bkText").value.trim()||bkFileText,pw), {out,sum}=bkMerge(o.data);
       closeSheet("#bkModal");
-      const ok=await dialog({title:"還原這份備份？", message:`備份時間：${new Date(o.at).toLocaleString("zh-TW",{hour12:false})}\n\n會加入 ${sum.creds} 組帳密、${sum.cmds} 個常用指令。\n${sum.db?"指令資料庫會換成備份裡較新的版本。":"指令資料庫維持手機上目前的版本。"}`, ok:"還原"});
+      const ok=await dialog({title:"匯入這些資料？", message:`建立時間：${new Date(o.at).toLocaleString("zh-TW",{hour12:false})}\n\n會加入 ${sum.creds} 組帳密、${sum.cmds} 個常用指令。\n${sum.db?"指令資料庫會換成檔案裡較新的版本。":"指令資料庫維持手機上目前的版本。"}`, ok:"匯入"});
       if(!ok) return closeBk();
       const old={}; for(const k in out) old[k]=localStorage.getItem(k);
       for(const k in out) if(!ls.set(k,out[k])){ for(const j in old) old[j]==null ? ls.del(j) : localStorage.setItem(j,old[j]); throw new Error("手機瀏覽器的儲存空間不足，沒有還原任何資料"); }
       creds=out["rc.creds"]; groups=out["rc.groups"]; hist=out["rc.hist"]; if(out["rc.db"]) DB.data=out["rc.db"]; if(out["rc.cfg"]){ Object.assign(cfg,out["rc.cfg"]); cfg.tfs=+cfg.tfs||12; applyView(); showAuto(); }
-      closeBk(); await loadStatus(); renderDbView(); renderCtx(); toast("還原完成","success",3000);
+      closeBk(); await loadStatus(); renderDbView(); renderCtx(); toast("匯入完成","success",3000);
     }
   }catch(err){ toast(err.message||String(err),"error",6000); }
   finally{ go.disabled=false; go.textContent=label; }
 };
-const bkMark=()=>{ ls.set("rc.bkAt",Date.now()); renderBk(); };
+const bkMark=()=>{ if(bkMode==="out") ls.set("rc.bkAt",Date.now()); renderBk(); };
 $("#bkShare").onclick=async()=>{
   const f=new File([bkResult],bkName(),{type:"text/plain"});
-  if(navigator.canShare?.({files:[f]})) try{ await navigator.share({files:[f]}); bkMark(); return toast("備份檔已送出","success",2500); }catch(e){ if(e?.name==="AbortError") return; }
+  if(navigator.canShare?.({files:[f]})) try{ await navigator.share({files:[f]}); bkMark(); return toast("檔案已送出","success",2500); }catch(e){ if(e?.name==="AbortError") return; }
   try{ const a=document.createElement("a"), u=URL.createObjectURL(f); a.href=u; a.download=f.name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),8000); bkMark(); toast("已開始下載。沒看到檔案的話，請改用「複製成文字」","info",6000); }
   catch{ toast("無法存成檔案，請改用「複製成文字」","warn",5000); }
 };
@@ -2521,7 +2533,7 @@ F("date").value=yesterday();
 if(state.gwAuto) setGwAuto(true); else restoreGateway(F("gateway").value);
 const savedTab=ls.get("msan.tab","restore");
 switchTab(["upgrade","term","db"].includes(savedTab) ? savedTab : "restore");
-loadStatus().then(()=>{ if(!DB.data) toast("請先到「資料庫」頁匯入指令資料庫","info",4000); }).catch(e=>toast(e.message,"error",6000));
+loadStatus().then(()=>{ if(!DB.data) toast("第一次使用：請到「資料庫」頁匯入設定包或指令資料庫","info",5000); }).catch(e=>toast(e.message,"error",6000));
 markBaud(ls.get("rc.baud",null)); setSlow(slow);
 setBle("","藍牙未連線");
 if(!navigator.bluetooth) showBleNotice();
