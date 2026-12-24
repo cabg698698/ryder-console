@@ -536,7 +536,7 @@ html.term-mode footer,body.term-full header{display:none}
           <div class="privacy"><svg class="i"><use href="#i-info"/></svg><span>指令資料（含帳密、ACL）只存在這支手機的瀏覽器裡，不會上傳到任何地方，也不在網站的程式碼中。換手機或清除瀏覽器資料後需要重新匯入。</span></div>
           <ol class="howto">
             <li>在電腦的「緊急救援」程式：<b>後台管理 → 匯出資料庫 → 資料庫檔（.db）</b>，存到 OneDrive。<br>或直接使用 OneDrive 裡的 <code>指令產生\Device_Command.db</code>。</li>
-            <li>在這裡按 <b>匯入資料庫</b>，從 OneDrive 選這個 .db 檔。<br>若點了檔案沒反應：先打開 OneDrive App 確認還在登入狀態（登出後要重新登入）。仍不行時，在 OneDrive App 對檔案按「⋯ → 分享 → 儲存到檔案 → 我的 iPhone」，再從「我的 iPhone」匯入。</li>
+            <li>在這裡按 <b>匯入資料庫</b>，從 OneDrive 選這個 .db 檔。<br>若點了檔案沒反應：先打開 OneDrive App 確認還在登入狀態（登出後要重新登入）。仍不行時，在 OneDrive App 先把檔案存到手機（iPhone：「⋯ → 分享 → 儲存到檔案 → 我的 iPhone」；安卓：「⋮ → 下載／儲存」），再從手機裡匯入。</li>
             <li>電腦上的指令有修改時，重新匯出、再匯入一次即可更新。</li>
           </ol>
         </div>
@@ -657,7 +657,7 @@ html.term-mode footer,body.term-full header{display:none}
       </div>
       <div class="dlg-actions"><button class="btn" id="credFormCancel">取消</button><button class="btn primary sm" id="credSave"><svg class="i"><use href="#i-save"/></svg>儲存</button></div>
     </div>
-    <p class="cred-note">帳密只存在這支手機的瀏覽器裡，不會上傳；但沒有加密，用這支手機開啟 Bluefy 的人都看得到，請勿存放個人密碼。</p>
+    <p class="cred-note">帳密只存在這支手機的瀏覽器裡，不會上傳；但沒有加密，用這支手機開啟這個網頁的人都看得到，請勿存放個人密碼。</p>
     <button class="btn" id="credAdd"><svg class="i"><use href="#i-plus"/></svg>新增帳密</button>
   </div>
 </div>
@@ -955,6 +955,7 @@ function firmwareList(devices, name) {
 const $ = s => document.querySelector(s);
 const rootEl = document.documentElement;
 let kbFocus = false;
+const ANDROID = /Android/i.test(navigator.userAgent);
 const icon = id => `<svg class="i"><use href="#i-${id}"/></svg>`;
 const MISSING = "此型號沒有設定這個區塊的內容。";
 const MASKS = ["255.255.255.128","255.255.255.192","255.255.255.224","255.255.255.240","255.255.255.248","255.255.255.252"];
@@ -1445,11 +1446,11 @@ function readFileBuffer(file){
 }
 async function onImportPicked(){
   const file=F("importFile").files && F("importFile").files[0];
-  if(!file) return toast("沒有取得檔案。若是從 OneDrive 選取，請先在 OneDrive App 將檔案「儲存到檔案 → 我的 iPhone」再匯入。","warn",6000);
+  if(!file) return toast("沒有取得檔案。若是從 OneDrive 選取，請先在 OneDrive App 把檔案存到手機，再匯入。","warn",6000);
   toast(`正在讀取「${file.name}」（${(file.size/1024).toFixed(0)} KB）…`,"info",1800);
   try{
     if(/\.xlsx$/i.test(file.name)) throw new Error("手機版只能匯入 .db 檔。請在電腦版「後台管理 → 匯出資料庫」選「資料庫檔（.db）」。");
-    if(!file.size) throw new Error(`「${file.name}」是空的（0 KB）。若檔案在 OneDrive，可能還沒下載到手機，或被公司政策擋住；請先在 OneDrive App 存到「我的 iPhone」再匯入。`);
+    if(!file.size) throw new Error(`「${file.name}」是空的（0 KB）。若檔案在 OneDrive，可能還沒下載到手機，或被公司政策擋住；請先在 OneDrive App 存到手機再匯入。`);
     let parsed;
     try{ parsed=loadRescueDb(await readFileBuffer(file)); }
     catch(e){ throw new Error(`無法讀取「${file.name}」：${e.message||e}`); }
@@ -1604,6 +1605,12 @@ const SVC_BT578 = uuid16("ffe0");   // BT578 的串口服務，特徵值 FFE1
 const SERVICES=[SVC_BT578, uuid16("fff0"), uuid16("ffe5"), "6e400001-b5a3-f393-e0a9-e50e24dcca9e", "49535343-fe7d-4ae5-8fa9-9fafd205e455"];
 // iOS 藍牙狀態碼 → 說明 (Bluefy 失敗時常只回傳一個數字)
 function bleErrorText(e){
+  if(ANDROID){
+    const m=String(e?.message||e);
+    if(/adapter|turned off|disabled/i.test(m)) return "手機的藍牙沒有打開。請打開藍牙後再試一次。";
+    if(e?.name==="SecurityError" || /permission|denied/i.test(m)) return "瀏覽器沒有藍牙權限。請到手機「設定 → 應用程式 → Chrome → 權限」允許「鄰近裝置」；Android 11 以下要允許「位置」並打開定位。";
+    if(e?.name==="NetworkError") return "轉接頭沒有回應。請確認 BT578 已開機、有電，而且沒有被其他手機或電腦連著。";
+  }
   const code = typeof e==="number" ? e : (typeof e==="string" && /^\d+$/.test(e) ? +e : null);
   if(code===3) return "Bluefy 沒有藍牙權限：請到 iPhone「設定 → 隱私權與安全性 → 藍牙」打開 Bluefy。";
   if(code===4) return "iPhone 的藍牙是關閉的，請從控制中心打開藍牙。";
@@ -1621,6 +1628,7 @@ async function requestBle(all){
       last=e;
       const code=typeof e==="number" ? e : /^\d+$/.test(String(e)) ? +e : null;
       if(code===3 || code===4) throw e;
+      if(e?.name==="NotFoundError" && /adapter|permission|denied/i.test(e.message||"")) throw e;
       if(e?.name==="NotFoundError" || performance.now()-t>700) return null;   // 清單開過才結束 = 取消
     }                                                                          // 立刻失敗 = 瀏覽器不接受這種寫法，換下一種
   }
@@ -1821,7 +1829,9 @@ async function connectTo(d){
   device=d; device.addEventListener("gattserverdisconnected",onDisconnected);
   setBle("busy","連線中"); connView("busy","正在連接 "+(d.name||"轉接頭"),"請讓手機靠近轉接頭");
   try{
-    await Promise.race([openLink(),sleep(12000).then(()=>{ throw new Error("timeout"); })]);
+    // 安卓第一次連線常會失敗，自動再試一次
+    const go=()=>openLink().catch(async e=>{ if(!ANDROID || e?.name!=="NetworkError") throw e; await sleep(800); return openLink(); });
+    await Promise.race([go(),sleep(12000).then(()=>{ throw new Error("timeout"); })]);
     ls.set("rc.lastDev",d.name||""); if(!known.includes(d)) known.push(d);
     connView("ok","已連線",d.name||""); setTimeout(connEnd,900);
   }catch(e){
@@ -1848,7 +1858,7 @@ $("#connClose").onclick=connEnd;
 $("#connModal").onclick=e=>{ if(e.target.id==="connModal" && !connecting) connEnd(); };
 function bleConnect(){
   if(connecting) return Promise.resolve();
-  if(!navigator.bluetooth){ showBleNotice(); toast("這個瀏覽器不支援藍牙，iPhone 請用 Bluefy 開啟本頁","error",5000); return Promise.resolve(); }
+  if(!navigator.bluetooth){ showBleNotice(); toast("這個瀏覽器不支援藍牙，"+(ANDROID ? "請改用 Chrome 開啟本頁" : "iPhone 請用 Bluefy 開啟本頁"),"error",5000); return Promise.resolve(); }
   openSheet("#connModal");
   const done=new Promise(res=>{ connWait?.(); connWait=res; });
   const last=known.find(d=>d.name && d.name===ls.get("rc.lastDev",""));
@@ -2239,7 +2249,9 @@ $("#credList").onclick=async e=>{
 
 function showBleNotice(){
   const n=$("#termNotice"); n.hidden=false;
-  n.textContent="這個瀏覽器不支援 Web Bluetooth。iPhone 請安裝「Bluefy – Web BLE Browser」，用 Bluefy 開啟本頁才能連線藍牙（產生指令、複製不受影響）。";
+  n.textContent=ANDROID
+    ? "這個瀏覽器不支援藍牙連線。請用 Chrome 開啟本頁（從 LINE 等 App 裡點開的網頁，請選「用其他瀏覽器開啟」）。產生指令和複製不受影響。"
+    : "這個瀏覽器不支援藍牙連線。iPhone 請用「Bluefy – Web BLE Browser」開啟本頁，電腦請用 Chrome 或 Edge。產生指令和複製不受影響。";
 }
 
 /* =====================================================================
