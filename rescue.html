@@ -564,8 +564,8 @@ html.term-mode footer,body.term-full header{display:none}
   <div class="set-row"><button class="btn" id="fontDown">字縮小</button><button class="btn" id="fontUp">字放大</button><button class="btn" id="fit80">剛好 80 欄</button></div>
   <div class="set-row"><button class="btn" id="wrapBtn">自動換行</button><button class="btn" id="lightBtn">白底（戶外）</button></div>
   <div class="set-row"><button class="btn" id="termCopy"><svg class="i"><use href="#i-copy"/></svg>複製全部</button><button class="btn" id="termClear"><svg class="i"><use href="#i-broom"/></svg>清除畫面</button></div>
-  <button class="btn" id="slowBtn">設備降速到 9600</button>
-  <p class="note">D-Link 用。115200 時一次輸出超過幾行，轉接頭就會來不及收而缺字。離開前記得恢復 115200。</p>
+  <button class="btn on" id="slowBtn" hidden>設備恢復 115200</button>
+  <p class="note">115200 時一次輸出整頁，轉接頭可能來不及收而缺字。出現分頁提示後請用「逐行讀完」。</p>
   <div class="set-grid">
     <div class="field"><label for="cfgPace">整批送出方式</label><div class="input sel"><select id="cfgPace"><option value="smart">等設備回應再送</option><option value="fixed">固定時間間隔</option></select></div></div>
     <div class="field"><label for="cfgDelay">每行至少間隔</label><div class="input sel"><select id="cfgDelay"><option value="200">0.2 秒</option><option value="500">0.5 秒</option><option value="1000">1 秒</option><option value="2000">2 秒</option></select></div></div>
@@ -1631,25 +1631,19 @@ function checkOverflow(){
   }
 }
 let slow=ls.get("rc.slow",false)===true;
-function setSlow(v){ slow=v; ls.set("rc.slow",v); $("#slowBtn").textContent=v ? "設備恢復 115200" : "設備降速到 9600"; $("#slowBtn").classList.toggle("on",v); renderCtx(); }
+function setSlow(v){ slow=v; ls.set("rc.slow",v); $("#slowBtn").hidden=!v; renderCtx(); }
 const wake=async ms=>{ const n=rxCount; await sendBytes(encoder.encode(EOL[cfg.eol])); return waitFor(()=>rxCount>n && performance.now()-rxAt>150 && devState()==="prompt",ms); };
-/* D-Link：設備與轉接頭一起換速度；換完沒看到提示字元就把轉接頭切回原速 */
-async function changeSpeed(to){
+/* 不主動更改設備速率。這裡只給先前版本降過速的設備恢復用，沒降過的手機看不到這個按鈕 */
+async function restoreSpeed(){
   closeSheet("#termSheet");
   if(!isConnected()) return toast("藍牙尚未連線","warn");
   if(sender.running) return toast("正在送出指令，請等它完成","warn");
   if(devState()!=="prompt") return toast("請先登入設備，並回到提示字元（例如 DAS-3626:admin#）","warn",5000);
-  const from=to===9600 ? 115200 : 9600;
-  if(!await dialog(to===9600
-    ? {title:"設備 console 降到 9600？", message:"會送出 D-Link 指令 config serial_port baud_rate 9600，再把轉接頭切到 9600，輸出就不會缺字。\n\n改完後，用電腦接這台設備也要設 9600。離開前請按「設備恢復 115200」；還沒恢復就下 save，會把 9600 存進設備。", ok:"降速"}
-    : {title:"設備 console 恢復 115200？", message:"會送出 config serial_port baud_rate 115200，再把轉接頭切回 115200。", ok:"恢復"})) return;
-  await sendLine("config serial_port baud_rate "+to);
-  await sleep(1200);
-  await setBaud(to); await sleep(600);
-  if(await wake(2500) || await wake(2500)){ setSlow(to===9600); lossy=false; renderCtx(); return toast(to===9600 ? "已降速。請重新下一次剛才的指令" : "已恢復 115200","success",4000); }
-  await setBaud(from); await sleep(600);
-  const back=await wake(2500);
-  toast(back ? "設備沒有接受改速度的指令，維持原本的速度" : "換速度後沒有回應。請分別按 9600 和 115200，再按 Enter 試試看","error",8000);
+  if(!await dialog({title:"設備 console 恢復 115200？", message:"會送出 config serial_port baud_rate 115200，再把轉接頭切回 115200。", ok:"恢復"})) return;
+  await sendLine("config serial_port baud_rate 115200"); await sleep(1200);
+  await setBaud(115200); await sleep(600);
+  if(await wake(2500) || await wake(2500)){ setSlow(false); return toast("已恢復 115200","success",4000); }
+  toast("換速度後沒有回應。請分別按 9600 和 115200，再按 Enter 試試看","error",8000);
 }
 // 降速期間下 save 會把 9600 一起存進設備，先問過
 async function saveGuard(list){
@@ -1787,7 +1781,7 @@ function setBaud(baud){
   });
 }
 function markBaud(b){ $("#baud9600").classList.toggle("on",b===9600); $("#baud115200").classList.toggle("on",b===115200); }
-$("#slowBtn").onclick=()=>changeSpeed(slow ? 115200 : 9600);
+$("#slowBtn").onclick=restoreSpeed;
 $("#baud9600").onclick=()=>setBaud(9600);
 $("#baud115200").onclick=()=>{ setBaud(115200); if(slow) setSlow(false); };
 
@@ -1862,7 +1856,7 @@ function renderCtx(){
   const say=t=>out.push(`<span class="say">${t}</span>`);
   if(isConnected()){
     if(l.startsWith("[已連線")) chip("喚醒設備",()=>sendKey(EOL[cfg.eol]),"go");
-    if(lossy && !draining){ say("輸出有缺字"); if(st==="pager") chip("離開分頁",()=>sendKey(pagerKeys(l).quit),"go"); else if(!slow) chip("D-Link 降速",()=>changeSpeed(9600),"go"); chip("忽略",()=>{ lossy=false; renderCtx(); }); }
+    if(lossy && !draining){ say("輸出有缺字"); if(st==="pager") chip("離開分頁",()=>sendKey(pagerKeys(l).quit),"go"); chip("忽略",()=>{ lossy=false; renderCtx(); }); }
     else if(draining){ say("讀取中"); chip("停止",()=>{ draining=false; }); }
     else if(st==="pager"){
       const k=pagerKeys(l);
