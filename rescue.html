@@ -578,6 +578,8 @@ html.term-mode footer,body.term-full header{display:none}
       <div class="field"><label for="cfgAtEol">鮑率指令結尾</label><div class="input sel"><select id="cfgAtEol"><option value="crlf">CR+LF</option><option value="none">不加</option><option value="cr">CR</option><option value="lf">LF</option></select></div></div>
     </div>
     <p class="note">BT578 V3 用 <code>AT+BAUD{code}</code>（9600 的代號是 4、115200 是 8）。其他轉接頭可用 <code>{baud}</code> 代入數字。</p>
+    <button class="btn" id="flowTest">測試設備能不能暫停輸出</button>
+    <p class="note">只送暫停、繼續和 Enter，不會更改設備設定。</p>
     <div class="set-row"><button class="btn" id="rawClear">清除原始資料</button><button class="btn" id="rawCopy">複製原始資料</button></div>
     <p class="note">畫面顯示不正常時：先清除，重現一次問題，再複製貼給開發者。</p>
   </details>
@@ -1645,6 +1647,30 @@ async function restoreSpeed(){
   if(await wake(2500) || await wake(2500)){ setSlow(false); return toast("已恢復 115200","success",4000); }
   toast("換速度後沒有回應。請分別按 9600 和 115200，再按 Enter 試試看","error",8000);
 }
+/* 測試設備是否支援 XON/XOFF：暫停後按 Enter 應該沒反應，繼續後才出現提示字元。
+   再量一次「繼續+暫停」連送時設備會漏出多少字，決定能不能用來控制輸出量 */
+$("#flowTest").onclick=async()=>{
+  closeSheet("#termSheet");
+  if(!isConnected()) return toast("藍牙尚未連線","warn");
+  if(sender.running || draining || devState()!=="prompt") return toast("請先登入設備，並回到提示字元（例如 DAS-3626:admin#）","warn",5000);
+  const XOFF="\x13", XON="\x11", CR=EOL[cfg.eol], burst=[];
+  let base=0, held=false, resumed=false;
+  toast("測試中，約 8 秒，請先不要操作","info",7000);
+  try{
+    let n=rxCount; await sendKey(CR); await waitFor(()=>rxCount>n,2000); await sleep(400); base=rxCount-n;
+    if(base){
+      await sendKey(XOFF); await sleep(400);
+      n=rxCount; await sendKey(CR); await sleep(1200); held=rxCount===n;
+      if(held) for(let i=0;i<3;i++){ const m=rxCount; await sendKey(XON+XOFF); await sleep(500); burst.push(rxCount-m); }
+      const m=rxCount; await sendKey(XON); await sleep(1000); resumed=rxCount>n && (rxCount>m || burst.some(Boolean));
+    }
+  }finally{ if(isConnected()){ await sendKey(XON); await sleep(200); if(!held) await sendKey("\x08\x08"); } }
+  const ok=base>0 && held && resumed;
+  const code=`base=${base} held=${held} resumed=${resumed} burst=${burst.join("/")||"-"}`;
+  rawLog=(rawLog+`\n[flow ${code}]\n`).slice(-30000);
+  await dialog({title: ok ? "設備可以暫停輸出" : base ? "設備不支援暫停輸出" : "設備沒有回應，無法測試",
+    message:(ok ? "有機會在 115200 下解決缺字。請把這個畫面截圖給開發者。" : base ? "這個方法不適用這台設備。" : "請確認接線與鮑率後再試。")+"\n\n"+code, ok:"知道了"});
+};
 // 降速期間下 save 會把 9600 一起存進設備，先問過
 async function saveGuard(list){
   if(!slow || !list.some(l=>/^\s*save\b/i.test(l))) return true;
